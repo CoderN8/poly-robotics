@@ -1,2 +1,45 @@
-# poly-robotics
-A robotics adapter that connects to Cognitive Control Plane (CCP)
+# Poly Robotics
+
+An independent robotics adapter and reference integration for the Cognitive Control Plane (CCP). Poly Robotics develops interchangeable physical devices and validates the CCP connector boundary without introducing vendor-specific robotics code into CCP itself.
+
+## Current milestone: Vernie BLE discovery
+The first prototype is LEGO BOOST Vernie (Creative Toolbox 17101). The initial CLI only discovers candidate hubs and verifies a Bluetooth LE connection and the LEGO GATT service. It does not write characteristics, move motors, flash firmware, or connect to CCP.
+
+### Windows setup (PowerShell)
+Requires Python 3.11 or newer, Git and a BLE-capable computer.
+
+```powershell
+git clone git@github.com:CoderN8/poly-robotics.git
+cd poly-robotics
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m poly_robotics scan
+.\.venv\Scripts\python.exe -m poly_robotics probe
+```
+
+Use whichever Python 3.11+ interpreter you have installed when creating the virtual environment. On macOS/Linux, use `python3 -m venv .venv` and `.venv/bin/python` for the remaining commands.
+
+Before scanning, close any phone/tablet app connected to the hub, enable Bluetooth on the computer, power Vernie on, and keep it nearby. If multiple possible hubs are found, identify your intended hub and run:
+
+```powershell
+.\.venv\Scripts\python.exe -m poly_robotics probe --address "HUB_ADDRESS_FROM_SCAN"
+```
+
+The scan output is local and may contain Bluetooth identifiers. Redact addresses before sharing. A successful probe verifies communication with a LEGO service, not the exact device model, sensor values or motor behavior.
+
+### Tests
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+Unit tests use fake Bluetooth devices; they require no robot and establish no live connections.
+
+## Architecture
+- Device diagnostics, vendor-specific drivers, physical safety and the eventual CCP-facing connector live **in this repository**, not in CCP core.
+- CCP remains the authority for permissions, trust, confidence, decision lifecycle, scoped context and audit.
+- A device's local safety rules can veto a command regardless of a CCP approval.
+- Synthetic proof never implies live hardware qualification.
+
+See [testing plan](docs/TEST_PLAN.md) for the staged roadmap and exit criteria. See [architecture](docs/ARCHITECTURE.md) for responsibilities and non-goals.
+
+## License
+Apache License 2.0; see [LICENSE](LICENSE). Third-party libraries, hardware names and any separately licensed materials retain their own terms. This project is independent and is not affiliated with or endorsed by LEGO, M5Stack or other vendors. No personal identity assets or private vault contents belong in the repository.

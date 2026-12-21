@@ -1,0 +1,39 @@
+# Vernie communication and governed robotics testing plan
+
+**Status:** proposed; live hardware has not been tested in this repository.
+
+Goal: use an assembled LEGO BOOST Vernie as the first reference testbed for a modular, independent physical embodiment adapter. StackChan is a later interchangeable device; there is no dependency on its arrival for the initial BLE tests.
+
+## Test sequence
+
+| Test | Objective | Pass evidence |
+|---|---|---|
+| V-01 | Read-only BLE discovery, connect, enumerate GATT services, disconnect and repeat | One explicitly identified hub; LEGO service present; reproducible successful disconnection; no characteristic writes. |
+| V-02 | Discover installed peripherals and read supported distance/color, tilt, encoder and battery data using a verified LEGO-aware library | Timestamped local readings with units, range/limitations and explicit unavailable states; no implicit motor actions. |
+| V-03 | Supervised, bounded manual motion on supported, secured hardware | Correct direction, measured duration/stop, encoder result and no unexpected movement. Do not proceed to unrestricted motion. |
+| V-04 | Local physical safety qualification | Tested manual stop, obstacle interlock, timeout, link-loss/reconnect, stale/duplicate command rejection and no automatic motion; keep live actuation disabled if fail-safe behavior cannot be verified. |
+| V-05 | Synthetic connector and capability reference | Mock registration, scoped capability declaration, correlated simulated outcomes and denial without real data or hardware side effects. |
+| V-06 | Governed read-only real observation | Scoped authenticated non-mock runtime, fresh observation with provenance, authorized subscription if supported and no physical effects. |
+| V-07 | Bounded governed movement | Independently validated local safety, synthetic validation, explicit bounded human approval, authority/policy/trust/confidence recheck, one permitted effect and traceable outcome. Rejected or stale requests cause zero new movement. |
+
+## First session (V-01)
+
+1. Confirm the intended BOOST Move Hub is powered on with healthy batteries. Close other controlling applications and enable the computer's BLE radio.
+2. Run the README scan command. If multiple candidates appear, identify the intended hub by observation (turning it off and on as needed). Never select a neighbor's device.
+3. Run the probe against only the intended hub. Confirm its LEGO GATT service and clean disconnect.
+4. Repeat with the same device, then with the hub off or another session occupying it. Record failure honestly; reconnect must not cause motion. These tests do not write motor controls or change firmware.
+5. If unable to discover or connect, troubleshoot power, distance, permissions, competing BLE connections and the official Powered Up app without modifying firmware unnecessarily.
+
+V-02 is subsequent work: evaluate a supported version of pylgbst and confirm sensor/firmware compatibility. Prioritize actual measured telemetry over assumptions. Do not infer a calibrated distance from an uncalibrated relative sensor.
+
+## Local evidence
+
+For each test, record the ID, date, software/firmware version when known, setup, expected and observed result, pass/fail/blocked, repeatable commands and limits. Keep raw logs local (for example `.local/`), redact Bluetooth addresses, private IDs and credentials before sharing summaries. CI is synthetic; do not describe CI as proving actual hardware behavior.
+
+## References
+
+- [Bleak](https://github.com/hbldh/bleak)
+- [LEGO Wireless Protocol](https://lego.github.io/lego-ble-wireless-protocol-docs/)
+- [pylgbst (candidate for sensor/actuator diagnostics)](https://github.com/undera/pylgbst)
+- [LEGO BOOST 17101 instructions](https://www.lego.com/en-us/service/building-instructions/17101)
+- [Pybricks (evaluate only if required)](https://pybricks.com/)
