@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from . import lwp
+from .orientation import Orientation, Vector
 from ..contract import (
     Availability, AvailabilityStatement, Clock, Connection, DeviceIdentity, DriverError, DriverKind, Effect,
     Limits, Motion, MotionLimits, MotionReport, Observation, Status,
@@ -58,6 +59,7 @@ class Mounting:
 
     left_port: str = "A"
     forward_sign: int = 1
+    orientation: Orientation | None = None  # None until measured with the mounting check.
 
     def __post_init__(self) -> None:
         if self.left_port not in ("A", "B") or self.forward_sign not in (1, -1):
@@ -97,8 +99,8 @@ _VISION_NOTE = "Uncalibrated steps, nominally about an inch each. Depends on sur
 _SPEC: dict[str, tuple[str, str, Limits]] = {
     "distance_ahead": ("vision sensor", "sensor steps", Limits(0, 10, 1, note=_VISION_NOTE)),
     "surface_color": ("vision sensor", "color class", Limits(note="Class chosen by the sensor; light dependent.")),
-    "pitch": ("built-in tilt sensor", "degrees", Limits(-90, 90, 1, note="Nominal. Axis meaning not verified.")),
-    "roll": ("built-in tilt sensor", "degrees", Limits(-90, 90, 1, note="Nominal. Axis meaning not verified.")),
+    "pitch": ("built-in tilt sensor", "degrees", Limits(-180, 180, 1, note="From gravity; positive leans forward. Wrong while accelerating.")),
+    "roll": ("built-in tilt sensor", "degrees", Limits(-180, 180, 1, note="From gravity; positive leans to its right. Wrong while accelerating.")),
     "left_rotation": ("built-in motor counter", "degrees", Limits(note="Zero point is arbitrary. Not a distance.")),
     "right_rotation": ("built-in motor counter", "degrees", Limits(note="Zero point is arbitrary. Not a distance.")),
     "battery_level": ("hub battery property", "percent", Limits(0, 100, 1, note="The hub's own estimate.")),
@@ -266,12 +268,22 @@ class LegoBoostDriver:
         if self._connection is not Connection.CONNECTED:
             return {q: AvailabilityStatement(Availability.UNAVAILABLE, now, "device_not_connected")
                     for q in QUANTITIES}
-        return {
-            q: AvailabilityStatement(Availability.AVAILABLE, now)
-            if q == "battery_level" or self._port_for(q) is not None
-            else AvailabilityStatement(Availability.UNAVAILABLE, now, "not_attached")
-            for q in QUANTITIES
-        }
+
+        def state(quantity: str) -> AvailabilityStatement:
+            if quantity != "battery_level" and self._port_for(quantity) is None:
+                return AvailabilityStatement(Availability.UNAVAILABLE, now, "not_attached")
+            if quantity in ("pitch", "roll") and self._mounting.orientation is None:
+                return AvailabilityStatement(Availability.UNAVAILABLE, now, "mounting_not_measured")
+            return AvailabilityStatement(Availability.AVAILABLE, now)
+
+        return {q: state(q) for q in QUANTITIES}
+
+    async def acceleration(self) -> Vector:
+        """Raw gravity reading on the hub's own x, y and z. Used to find out how it is mounted."""
+        async with self._reading:
+            if self._port_for("pitch") is None:
+                raise DriverError("not_attached")
+            return _vector(await self._sample(lwp.PORT_TILT, lwp.MODE_TILT_ACCELERATION))
 
     async def observe(self, quantity: str) -> Observation:
         source, unit, limits = _SPEC[quantity]
@@ -297,15 +309,21 @@ class LegoBoostDriver:
         port = self._port_for(quantity)
         if port is None:
             raise DriverError("not_attached")
+        if quantity in ("pitch", "roll"):
+            gravity = _vector(await self._sample(port, lwp.MODE_TILT_ACCELERATION))
+            orientation = self._mounting.orientation
+            return orientation.pitch(gravity) if quantity == "pitch" else orientation.roll(gravity)
         mode = {"distance_ahead": lwp.MODE_VISION_DISTANCE, "surface_color": lwp.MODE_VISION_COLOR,
-                "pitch": lwp.MODE_TILT_ANGLE, "roll": lwp.MODE_TILT_ANGLE,
                 "battery_voltage": lwp.MODE_VOLTAGE}.get(quantity, lwp.MODE_MOTOR_ANGLE)
+        return _decode(quantity, await self._sample(port, mode))
+
+    async def _sample(self, port: int, mode: int) -> bytes:
         if self._modes.get(port) != mode:
             await self._ask(lwp.select_mode(port, mode),
                             lambda i: isinstance(i, lwp.ModeSet) and (i.port, i.mode) == (port, mode))
             self._modes[port] = mode
         reply = await self._ask(lwp.request_value(port), lambda i: isinstance(i, lwp.Value) and i.port == port)
-        return _decode(quantity, reply.payload)
+        return reply.payload
 
     async def move(self, motion: Motion) -> MotionReport:
         stops = self._stops
@@ -362,16 +380,16 @@ def _is_error(item: lwp.Incoming, command: int) -> bool:
     return isinstance(item, lwp.CommandError) and item.command == command and item.code != 0x01
 
 
+def _vector(payload: bytes) -> Vector:
+    if len(payload) != 3:
+        raise DriverError("implausible_reading")
+    return struct.unpack("<bbb", payload)
+
+
 def _decode(quantity: str, payload: bytes) -> float | str | None:
     """Turn raw bytes into a value, or None if the size or range is not credible."""
     if quantity in ("left_rotation", "right_rotation"):
         return struct.unpack("<i", payload)[0] if len(payload) == 4 else None
-    if quantity in ("pitch", "roll"):
-        if len(payload) != 2:
-            return None
-        roll, pitch = struct.unpack("<bb", payload)
-        angle = pitch if quantity == "pitch" else roll
-        return angle if abs(angle) <= 90 else None
     if quantity == "battery_voltage":
         # Nominal full scale of the hub's voltage converter, as used by other open LEGO libraries.
         return round(struct.unpack("<H", payload)[0] * 9.6 / 3893, 2) if len(payload) == 2 else None

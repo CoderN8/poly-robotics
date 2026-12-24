@@ -34,6 +34,13 @@ The scan output is local and may contain Bluetooth identifiers. Redact addresses
 
 This lists what is plugged into the hub and reads distance, color, tilt, motor rotation, battery and voltage. Unlike `scan` and `probe`, it writes to the hub: small requests for values. The driver sends only an exact list of such requests and refuses motor messages, because this command never arms supervised live mode. Readings are uncalibrated, and a missing sensor is reported as unavailable. The hub turns itself off when idle; press its green button if it is not found.
 
+### Check how the hub is mounted
+```powershell
+.\.venv\Scripts\python.exe -m poly_robotics mounting
+```
+
+This asks you to lean the robot and turn its tracks by hand, and reports which hub axis points up, forward and left and which way each track counts. Lean (pitch and roll) is unavailable until that is known. The robot does not move by itself.
+
 ### Tests
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

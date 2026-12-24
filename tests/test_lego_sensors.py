@@ -10,7 +10,9 @@ from poly_robotics.cli import build_parser, run
 from poly_robotics.contract import DriverError, Motion, Status
 from poly_robotics.drivers import lwp
 from poly_robotics.drivers.bleak_link import BleakHubLink
-from poly_robotics.drivers.lego_boost import LegoBoostDriver
+from poly_robotics.drivers.lego_boost import LegoBoostDriver, Mounting
+from poly_robotics.drivers.orientation import Orientation
+from poly_robotics.mounting_check import check_mounting
 from poly_robotics.telemetry import find_hub, read_sensors
 
 ADDRESS = "02:00:00:00:00:01"  # Synthetic, locally administered.
@@ -27,7 +29,7 @@ class SyntheticHub:
         self.is_connected = False
         self.written, self.modes, self.silent = [], {}, False
         self.values = {(0x02, 1): b"\x07", (0x02, 0): b"\x09", (0x00, 2): b"\x68\x01\0\0",
-                       (0x01, 2): b"\xff\xff\xff\xff", (0x3A, 0): b"\xfb\x0a", (0x3C, 0): b"\x35\x0f"}
+                       (0x01, 2): b"\xff\xff\xff\xff", (0x3A, 4): bytes((0, 0xC0, 0)), (0x3C, 0): b"\x35\x0f"}
 
     async def connect(self):
         self.is_connected = True
@@ -80,9 +82,10 @@ def linked(hub_type=SyntheticHub):
 class SensorTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_readings_and_only_telemetry_written(self):
         link, made = linked()
-        report = await read_sensors(link, 2, 0, **FAST)
+        mounting = Mounting(orientation=Orientation("-y", "+z", "+x"))
+        report = await read_sensors(link, 2, 0, mounting=mounting, **FAST)
         self.assertEqual({q: r.get("value") for q, r in report["samples"][1].items()}, {
-            "distance_ahead": 7, "surface_color": "red", "pitch": 10, "roll": -5,
+            "distance_ahead": 7, "surface_color": "red", "pitch": 0, "roll": 0,
             "left_rotation": 360, "right_rotation": -1, "battery_level": 90, "battery_voltage": 9.6})
         self.assertEqual(report["firmware"], "2.0.00.0217")
         self.assertEqual(report["mobility"], "supervised_live_mode_not_armed")
@@ -95,6 +98,26 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         reading = report["samples"][0]["distance_ahead"]
         self.assertEqual((reading["status"], reading["reason"]), ("unavailable", "not_attached"))
         self.assertNotIn("value", reading)
+
+    async def test_lean_is_unavailable_until_mounting_is_measured(self):
+        report = await read_sensors(linked()[0], 1, 0, **FAST)
+        self.assertEqual(report["samples"][0]["pitch"]["reason"], "mounting_not_measured")
+
+    async def test_mounting_check(self):
+        link, made = linked()
+        # What the person does before each Enter: tilt readings and motor counters.
+        steps = iter([{}, {(0x3A, 4): bytes((0, 0xC9, 0xE0))}, {(0x3A, 4): bytes((0xE0, 0xC9, 0))},
+                      {(0x00, 2): (460).to_bytes(4, "little")}, {(0x01, 2): (-91).to_bytes(4, "little", signed=True)}])
+
+        async def ask(text):
+            made[0].values.update(next(steps))
+        report = await check_mounting(link, ask, **FAST)
+        self.assertEqual(report["orientation"], {"up": "-y", "forward": "+z", "left": "+x"})
+        self.assertEqual(report["lean_degrees"]["leaning_forward"], {"pitch": 30, "roll": 0})
+        self.assertEqual(report["lean_degrees"]["leaning_left"], {"pitch": 0, "roll": -30})
+        self.assertEqual(report["tracks"], {"left": "forward_counts_up", "right": "forward_counts_down"})
+        self.assertEqual({lwp.classify(m) for m in made[0].written}, {lwp.Write.TELEMETRY})
+        self.assertFalse(made[0].is_connected)
 
     async def test_motor_messages_never_reach_an_unarmed_hub(self):
         link, made = linked()

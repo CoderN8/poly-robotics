@@ -8,6 +8,8 @@ import sys
 
 from .ble import ProbeError, discover, inspect, resembles_move_hub, select_candidate
 from .contract import DriverError
+from .drivers.bleak_link import BleakHubLink
+from .mounting_check import check_mounting
 from .telemetry import find_hub, read_hub
 
 
@@ -33,9 +35,10 @@ def build_parser() -> argparse.ArgumentParser:
     scan = sub.add_parser("scan", help="List likely LEGO Powered Up hubs")
     probe = sub.add_parser("probe", help="Connect, inspect and disconnect; no writes")
     sensors = sub.add_parser("sensors", help="List attached parts and read sensors; cannot move motors")
-    for command in (scan, probe, sensors):
+    mounting = sub.add_parser("mounting", help="Guided check of hub and track mounting; you move the robot by hand")
+    for command in (scan, probe, sensors, mounting):
         command.add_argument("--scan-seconds", type=positive_duration, default=10)
-    for command in (probe, sensors):
+    for command in (probe, sensors, mounting):
         command.add_argument("--address", help="Explicit BLE address or device UUID from scan")
         command.add_argument("--connect-timeout", type=positive_duration, default=20)
     sensors.add_argument("--samples", type=sample_count, default=1)
@@ -44,8 +47,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 async def run(args: argparse.Namespace, scanner, client_factory) -> dict:
-    if args.command == "sensors":
+    if args.command in ("sensors", "mounting"):
         hub = await find_hub(args.scan_seconds, scanner, args.address)
+        if args.command == "mounting":
+            return await check_mounting(BleakHubLink(hub.device, client_factory, args.connect_timeout))
         return await read_hub(hub, client_factory, args.connect_timeout, args.samples, args.interval)
 
     candidates = await discover(args.scan_seconds, scanner)
