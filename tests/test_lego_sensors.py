@@ -131,6 +131,15 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             await read_sensors(link, 1, 0, **FAST)
         self.assertFalse(made[0].is_connected)
 
+    async def test_hub_that_hangs_up_is_reported_as_such(self):
+        class HangsUp(SyntheticHub):
+            async def start_notify(self, *args):
+                self.drop()
+                raise OSError("synthetic")
+        with self.assertRaises(DriverError) as caught:
+            await read_sensors(linked(HangsUp)[0], 1, 0, **FAST)
+        self.assertEqual(caught.exception.reason, "hub_closed_connection")
+
 
 class CommandTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod

@@ -25,14 +25,19 @@ class BleakHubLink:
         client = self._client_factory(
             self._device, disconnected_callback=lambda _: on_lost(), timeout=self._timeout)
         self._client = client
+        connected = False
         try:
             await client.connect()
+            connected = True
             # Subscribing makes the hub announce its attached parts.
             await client.start_notify(LEGO_CHARACTERISTIC, lambda _, data: on_message(bytes(data)))
             if not client.is_connected:
                 raise DriverError("link_lost")
-        except BaseException:
+        except BaseException as error:
+            dropped = connected and not client.is_connected
             await self.close()
+            if dropped and isinstance(error, Exception):
+                raise DriverError("hub_closed_connection") from error
             raise
 
     async def send(self, message: bytes) -> None:

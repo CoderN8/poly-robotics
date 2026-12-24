@@ -75,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except DriverError as exc:
         print(f"Hub operation failed: {exc.reason}", file=sys.stderr)
+        if exc.reason == "hub_closed_connection":
+            print("The hub accepted the connection, then ended it. Try fresh batteries, and if the "
+                  "computer lists the hub as a paired device, remove it: pairing is not needed.",
+                  file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("Canceled.", file=sys.stderr)

@@ -31,7 +31,9 @@ V-02 is subsequent work: evaluate a supported version of pylgbst and confirm sen
 | Test | Date | Result | Not covered |
 |---|---|---|---|
 | V-01 | 2026-12-24 | Partial pass. Windows 11, Bleak 3.1.0, one Move Hub: 3 of 3 `probe` runs connected, found the LEGO service and disconnected, with no characteristic writes. One scan shortly before found no hub; cause not confirmed. | Hub switched off or in use by another session. |
-| V-02 | 2026-12-24 | Not yet run on hardware. The `sensors` command passes synthetic tests only. | Everything on real hardware. |
+| V-02 | 2026-12-24 | Partial pass. Three samples from one Move Hub at rest, motors blocked. All eight quantities were available. In the samples kept: distance 9 steps, color none, pitch 12 and roll 0 degrees, both motor counters -1 degree, battery 100 percent, 8.86 volts (nominal scaling). | Whether values change correctly when the robot, its sensor or its wheels move; firmware and parts list (not kept); unplugging a part. |
+
+**Dropped connections (2026-12-24).** Before the V-02 pass the hub ended each connection about 0.1 seconds after accepting it, at good signal strength. The batteries were replaced and the hub's Windows pairing was removed together, after which the connection held. Which of the two fixed it is not known. The hub also stopped being found soon after some sessions and needed its button pressed.
 
 V-02 uses this project's own small message set (`src/poly_robotics/drivers/lwp.py`), written from the public protocol, in place of pylgbst, so that every message sent can be checked against a list.
 
