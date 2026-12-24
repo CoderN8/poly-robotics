@@ -134,6 +134,8 @@ class LegoBoostDriver:
         self._reading = asyncio.Lock()
         self._stops = 0
         self._motion_sent = False
+        # Set once the current movement has been cleared to be sent to the hub.
+        self.motion_started = asyncio.Event()
         self._forget()
 
     def _forget(self) -> None:
@@ -334,6 +336,7 @@ class LegoBoostDriver:
     async def move(self, motion: Motion, may_start: Callable[[], bool] = lambda: True) -> MotionReport:
         stops = self._stops
         too_late = False
+        self.motion_started.clear()
         before = [await self.observe(q) for q in ("left_rotation", "right_rotation")]
         sign = self._mounting.forward_sign * motion.speed_percent
         left, right = motion.left * sign, motion.right * sign
@@ -349,6 +352,7 @@ class LegoBoostDriver:
                 too_late = True
                 return False
             self._motion_sent = True
+            self.motion_started.set()
             return True
 
         try:

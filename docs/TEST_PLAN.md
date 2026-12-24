@@ -1,6 +1,6 @@
 # Vernie communication and governed robotics testing plan
 
-**Status:** in progress; see [Results](#results). No motor has been moved from this repository.
+**Status:** in progress; see [Results](#results). No motor has been moved from this repository yet.
 
 Goal: use an assembled LEGO BOOST Vernie as the first reference testbed for a modular, independent physical embodiment adapter. StackChan is a later interchangeable device; there is no dependency on its arrival for the initial BLE tests.
 
@@ -25,6 +25,26 @@ Goal: use an assembled LEGO BOOST Vernie as the first reference testbed for a mo
 5. If unable to discover or connect, troubleshoot power, distance, permissions, competing BLE connections and the official Powered Up app without modifying firmware unnecessarily.
 
 V-02 is subsequent work: evaluate a supported version of pylgbst and confirm sensor/firmware compatibility. Prioritize actual measured telemetry over assumptions. Do not infer a calibrated distance from an uncalibrated relative sensor.
+
+## Motor test (V-03)
+
+The robot lies on its back, so its tracks turn in the air and it cannot drive off. One person does this beside the robot; nobody else should be handling it.
+
+**Set up**
+1. Lay the robot on its back in the middle of a table or on the floor. Both tracks must turn freely: if one touches the surface, prop the body up.
+2. Keep fingers, hair, sleeves and cables away from the tracks and gears.
+3. Keep a hand near the green button. Switching the hub off is the last resort if anything looks wrong.
+
+**Run** `python -m poly_robotics.motor_bench`. It asks three safety questions and for a typed phrase, then connects. Each step waits for Enter:
+
+| Step | Movement | Passes when |
+|---|---|---|
+| 1 to 4 | Forward, reverse, turn left, turn right: 10 percent for 0.5 seconds each | The hub reports completion, both counters moved at least 10 degrees the right way and then stayed still, and the operator saw the same |
+| 5 | Forward for 1 second, with a stop sent after 0.3 seconds | The run is reported as stopped, both tracks turned less than 80 percent of the full distance, and the operator saw them stop early |
+
+**Limits in force.** At each step the tilt reading must show the robot on its back. Movement permission lasts five minutes and ends on any disconnection. The driver refuses more than 20 percent or 1 second. The hub times each movement itself. The test ends at the first step that does not pass, and brakes before disconnecting.
+
+**Not shown by this test:** driving on the floor, distance or speed, obstacle stops, or what the motors do if the link drops mid-movement. Those belong to V-04.
 
 ## Results
 
