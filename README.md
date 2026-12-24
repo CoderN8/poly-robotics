@@ -29,7 +29,7 @@ The scan output is local and may contain Bluetooth identifiers. Redact addresses
 
 ### Read the sensors
 ```powershell
-.\.venv\Scripts\python.exe -m poly_robotics sensors --samples 3
+.\.venv\Scripts\python.exe -m poly_robotics sensors --build vernie --samples 3
 ```
 
 This lists what is plugged into the hub and reads distance, color, tilt, motor rotation, battery and voltage. Unlike `scan` and `probe`, it writes to the hub: small requests for values. The driver sends only an exact list of such requests and refuses motor messages, because this command never arms supervised live mode. Readings are uncalibrated, and a missing sensor is reported as unavailable. The hub turns itself off when idle; press its green button if it is not found.
@@ -39,7 +39,7 @@ This lists what is plugged into the hub and reads distance, color, tilt, motor r
 .\.venv\Scripts\python.exe -m poly_robotics mounting
 ```
 
-This asks you to lean the robot and turn its tracks by hand, and reports which hub axis points up, forward and left and which way each track counts. Lean (pitch and roll) is unavailable until that is known. The robot does not move by itself.
+This asks you to lean the robot and turn its tracks by hand, and reports which hub axis points up, forward and left and which way each track counts. Lean (pitch and roll) needs this: `--build vernie` uses the values measured on our Vernie, and without a build it is unavailable. Check again after rebuilding. The robot does not move by itself.
 
 ### Tests
 ```powershell

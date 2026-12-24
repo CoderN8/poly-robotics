@@ -10,7 +10,7 @@ from poly_robotics.cli import build_parser, run
 from poly_robotics.contract import DriverError, Motion, Status
 from poly_robotics.drivers import lwp
 from poly_robotics.drivers.bleak_link import BleakHubLink
-from poly_robotics.drivers.lego_boost import LegoBoostDriver, Mounting
+from poly_robotics.drivers.lego_boost import BUILDS, LegoBoostDriver, Mounting
 from poly_robotics.drivers.orientation import Orientation
 from poly_robotics.mounting_check import check_mounting
 from poly_robotics.telemetry import find_hub, read_sensors
@@ -119,6 +119,11 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({lwp.classify(m) for m in made[0].written}, {lwp.Write.TELEMETRY})
         self.assertFalse(made[0].is_connected)
 
+    def test_vernie_matches_the_measured_poses(self):
+        vernie = BUILDS["vernie"].orientation
+        for gravity, pitch, roll in (((1, -63, 4), -4, -1), ((1, -58, -27), 25, -1), ((29, -57, 4), -4, -27)):
+            self.assertEqual((vernie.pitch(gravity), vernie.roll(gravity)), (pitch, roll))
+
     async def test_motor_messages_never_reach_an_unarmed_hub(self):
         link, made = linked()
         driver = LegoBoostDriver("test-hub", link, **FAST)
@@ -178,9 +183,10 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         return Scanner
 
     async def test_command_retries_scan_and_hides_address(self):
-        args = build_parser().parse_args(["sensors"])
+        args = build_parser().parse_args(["sensors", "--build", "vernie"])
         report = await run(args, self.scanner([], [ADDRESS]), SyntheticHub)
         self.assertEqual(report["status"], "complete")
+        self.assertEqual(report["samples"][0]["pitch"]["value"], 0)
         self.assertNotIn(ADDRESS, json.dumps(report))
 
     async def test_gives_up_after_three_and_never_guesses(self):

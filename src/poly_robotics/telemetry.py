@@ -6,7 +6,7 @@ from typing import Any
 from .ble import Candidate, ProbeError, discover, select_candidate
 from .contract import Clock, Observation
 from .drivers.bleak_link import BleakHubLink
-from .drivers.lego_boost import HubLink, LegoBoostDriver
+from .drivers.lego_boost import BUILDS, HubLink, LegoBoostDriver, Mounting
 from .mobility import QUANTITIES
 
 SCAN_ATTEMPTS = 3
@@ -63,5 +63,7 @@ async def read_sensors(link: HubLink, samples: int, interval_seconds: float,
 
 
 async def read_hub(candidate: Candidate, client_factory: Any, timeout: float,
-                   samples: int, interval_seconds: float) -> dict[str, Any]:
-    return await read_sensors(BleakHubLink(candidate.device, client_factory, timeout), samples, interval_seconds)
+                   samples: int, interval_seconds: float, build: str | None = None) -> dict[str, Any]:
+    link = BleakHubLink(candidate.device, client_factory, timeout)
+    mounting = BUILDS[build] if build else Mounting()
+    return {"assumed_build": build} | await read_sensors(link, samples, interval_seconds, mounting=mounting)
