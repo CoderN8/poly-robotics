@@ -10,7 +10,7 @@ from typing import Any
 from .contract import CapabilityRef, Motion
 
 MOBILITY = CapabilityRef("cap-physical-mobility", "0.1.0")
-OBSERVATION = CapabilityRef("cap-physical-observation", "0.1.0")
+STATUS = CapabilityRef("cap-physical-status", "0.1.0")
 
 # Speed is a share of the device's own maximum: wheel size and gearing are unknown,
 # so no distance, angle or metric speed is promised.
@@ -27,6 +27,13 @@ QUANTITIES: dict[str, str] = {
     "battery_level": "Remaining battery as the device reports it",
     "battery_voltage": "Supply voltage",
 }
+
+
+# One capability for each quantity, so a missing sensor is visible and each can be granted by itself.
+SENSING: dict[str, CapabilityRef] = {
+    quantity: CapabilityRef("cap-physical-sense-" + quantity.replace("_", "-"), "0.1.0") for quantity in QUANTITIES
+}
+CAPABILITIES: tuple[CapabilityRef, ...] = (MOBILITY, STATUS, *SENSING.values())
 
 
 class InvalidRequest(ValueError):
@@ -48,7 +55,7 @@ class Choice:
 @dataclass(frozen=True)
 class Operation:
     name: str
-    capability: CapabilityRef
+    capability: CapabilityRef | None  # None: depends on the quantity, see SENSING.
     parameters: Mapping[str, IntegerRange | Choice]
     effect: str
     reversibility: str
@@ -79,13 +86,15 @@ OPERATIONS: dict[str, Operation] = {
             _MOVES,
         ),
         Operation("stop", MOBILITY, {}, "ends_motion", "Safe to repeat. Does not resume what it stopped."),
-        Operation("status", OBSERVATION, {}, "none", "Nothing to reverse."),
-        Operation("read", OBSERVATION, {"quantity": Choice(tuple(QUANTITIES))}, "none", "Nothing to reverse."),
+        Operation("status", STATUS, {}, "none", "Nothing to reverse."),
+        Operation("read", None, {"quantity": Choice(tuple(QUANTITIES))}, "none", "Nothing to reverse."),
     )
 }
 
 
 def operations_of(capability: CapabilityRef) -> tuple[str, ...]:
+    if capability in SENSING.values():
+        return ("read",)
     return tuple(op.name for op in OPERATIONS.values() if op.capability == capability)
 
 
@@ -103,6 +112,11 @@ def check_parameters(operation: str, parameters: Mapping[str, Any]) -> None:
             raise InvalidRequest(f"{name}_out_of_bounds")
 
 
+def required_capability(operation: str, parameters: Mapping[str, Any]) -> CapabilityRef:
+    """The capability a request with checked parameters must name."""
+    return OPERATIONS[operation].capability or SENSING[parameters["quantity"]]
+
+
 def to_motion(operation: str, parameters: Mapping[str, Any]) -> Motion:
     left, right = {
         ("drive", "forward"): (1, 1),
@@ -117,5 +131,5 @@ def describe() -> dict[str, Any]:
     """The vocabulary as plain data, for people and for the command line."""
     return {
         "operations": [asdict(op) for op in OPERATIONS.values()],
-        "quantities": QUANTITIES,
+        "quantities": {q: {"meaning": text, "capability": asdict(SENSING[q])} for q, text in QUANTITIES.items()},
     }

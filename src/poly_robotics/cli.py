@@ -5,8 +5,11 @@ import asyncio
 import json
 import math
 import sys
+from pathlib import Path
 
 from .ble import ProbeError, discover, inspect, resembles_move_hub, select_candidate
+from .ccp.client import DEFAULT_URL, ConnectorError, http_channel
+from .ccp.demo import load_credentials, registrations, run_demo
 from .contract import DriverError
 from .drivers.bleak_link import BleakHubLink
 from .drivers.lego_boost import BUILDS
@@ -45,6 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
     sensors.add_argument("--build", choices=sorted(BUILDS), help="What the hub is built into; needed for lean")
     sensors.add_argument("--samples", type=sample_count, default=1)
     sensors.add_argument("--interval", type=positive_duration, default=1, help="Seconds between samples")
+    demo = sub.add_parser("ccp-demo", help="Show simulated robots to a CCP host in mock mode; no Bluetooth")
+    demo.add_argument("--url", default=DEFAULT_URL, help="CCP host on this computer")
+    source = demo.add_mutually_exclusive_group(required=True)
+    source.add_argument("--credentials", type=Path, help="Folder where the CCP host wrote the client credentials")
+    source.add_argument("--show-registrations", action="store_true", help="Print what to pass to the host's --register")
     return parser
 
 
@@ -68,8 +76,23 @@ async def run(args: argparse.Namespace, scanner, client_factory) -> dict:
     return await inspect(target, client_factory, args.connect_timeout)
 
 
+def ccp_demo(args: argparse.Namespace) -> int:
+    if args.show_registrations:
+        print("\n".join(registrations()))
+        return 0
+    try:
+        result = asyncio.run(run_demo(http_channel(args.url), load_credentials(args.credentials)))
+    except ConnectorError as exc:
+        print(f"CCP demo failed: {exc.code}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0 if result["status"] == "complete" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "ccp-demo":
+        return ccp_demo(args)
     try:
         from bleak import BleakClient, BleakScanner
     except ImportError:

@@ -14,7 +14,8 @@ from .contract import (
     Connection, DeviceIdentity, Driver, DriverError, DriverKind, Effect, Motion, MotionReport, Observation, Status,
 )
 from .mobility import (
-    MOBILITY, OBSERVATION, OPERATIONS, QUANTITIES, InvalidRequest, check_parameters, operations_of, to_motion,
+    CAPABILITIES, MOBILITY, OPERATIONS, QUANTITIES, SENSING, STATUS, InvalidRequest, check_parameters,
+    operations_of, required_capability, to_motion,
 )
 
 # A request may not stay valid longer than this, so an old one cannot move a device later.
@@ -63,15 +64,13 @@ class PhysicalAdapter:
 
     def capabilities(self) -> tuple[CapabilityStatement, ...]:
         """What the device offers now. Declares ability only: no trust, grant or permission."""
-        sensing = self._driver.sensing()
-        if any(s.status is Availability.AVAILABLE for s in sensing.values()):
-            observation = AvailabilityStatement(Availability.AVAILABLE, self._now())
-        else:
-            observation = AvailabilityStatement(Availability.UNAVAILABLE, self._now(), "no_reading_available")
-        return (
-            CapabilityStatement(MOBILITY, operations_of(MOBILITY), self._driver.mobility()),
-            CapabilityStatement(OBSERVATION, operations_of(OBSERVATION), observation),
-        )
+        statements = {
+            MOBILITY: self._driver.mobility(),
+            # Status is answered even when the device is not connected.
+            STATUS: AvailabilityStatement(Availability.AVAILABLE, self._now()),
+            **{SENSING[quantity]: statement for quantity, statement in self.sensing().items()},
+        }
+        return tuple(CapabilityStatement(c, operations_of(c), statement) for c, statement in statements.items())
 
     def sensing(self) -> dict[str, AvailabilityStatement]:
         """Every quantity in the vocabulary; one the driver does not mention is unknown."""
@@ -86,15 +85,16 @@ class PhysicalAdapter:
             return self._refuse(request, "malformed_request")
         if request.device_id != self.identity.device_id:
             return self._refuse(request, "wrong_device")
-        operation = OPERATIONS.get(request.operation)
-        if request.capability not in (MOBILITY, OBSERVATION):
+        if request.capability not in CAPABILITIES:
             return self._refuse(request, "unknown_capability")
-        if operation is None or operation.capability != request.capability:
+        if request.operation not in OPERATIONS or request.operation not in operations_of(request.capability):
             return self._refuse(request, "unknown_operation")
         try:
             check_parameters(request.operation, request.parameters)
         except InvalidRequest as error:
             return self._refuse(request, str(error))
+        if required_capability(request.operation, request.parameters) != request.capability:
+            return self._refuse(request, "wrong_capability")
 
         if request.operation == "stop":
             # Always acted on, even if late or repeated: refusing a stop is never the safer choice.

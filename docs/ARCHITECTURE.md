@@ -14,7 +14,7 @@ future CCP host <-> Poly robotics connector (external)
                  physical device and local safety
 ```
 
-Local BLE diagnostics and sensor reading exist. The adapter, simulated bases and the LEGO driver's movement code are drafts: the adapter and simulated bases have no tests yet, and nothing in the CLI reaches movement. The CCP connector, telemetry streaming, qualified safety controller, StackChan and other drivers are not yet implemented. Avoid prematurely inventing canonical schemas; use CCP's published interfaces when they are available and reviewed.
+Local BLE diagnostics and sensor reading exist. The adapter is tested with simulated bases. The LEGO driver's movement code is a draft that has not run on hardware, and nothing in the CLI reaches it. The CCP connector declares a simulated robot's available capabilities to a mock host; CCP cannot send it commands yet (see [findings](CCP_FINDINGS.md)). Telemetry streaming, qualified safety controller, StackChan and other drivers are not yet implemented. Avoid prematurely inventing canonical schemas; use CCP's published interfaces when they are available and reviewed.
 
 A future adapter should declare independently authenticated device identity, versioned capabilities and current availability; distinguish observations from inferences and action requests; correlate actual outcomes; represent unavailable or unknown data honestly. Hardware-specific details remain external to CCP. Generic integration requirements discovered by this project can become separate, reviewed CCP proposals.
 
@@ -28,6 +28,7 @@ Mock CCP must never connect to real hardware, use private data or cause physical
 - `src/poly_robotics/telemetry.py`: reads parts and sensors; never arms movement.
 - `src/poly_robotics/contract.py`, `mobility.py`, `adapter.py`: draft device-neutral boundary.
 - `src/poly_robotics/drivers/`: LEGO messages and write filter, BLE link, LEGO driver, simulated bases.
+- `src/poly_robotics/ccp/`: connector protocol client, simulated-device connector and demo.
 - `src/poly_robotics/cli.py`: explicit local commands and JSON output.
 - `tests/`: deterministic fake-device tests only.
 - `docs/TEST_PLAN.md`: staged acceptance and evidence.
