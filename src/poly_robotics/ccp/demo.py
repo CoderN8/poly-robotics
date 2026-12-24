@@ -8,6 +8,9 @@ from ..mobility import CAPABILITIES, MOBILITY
 from .client import Channel, ConnectorClient, ConnectorError, Credential, load_credential
 from .device import SimulatedDeviceConnector
 
+# Only these answers mean CCP denied permission. Any other error proves nothing.
+PERMISSION_DENIALS = frozenset({"outside_session_scope", "authorization_not_established"})
+
 ROBOT, TRACK, OBSERVER = "poly-sim-robot", "poly-sim-track", "poly-observer"
 
 
@@ -59,6 +62,8 @@ async def run_demo(channel: Channel, credentials: dict[str, Credential]) -> dict
                             "made-up-grant", "made-up-decision")
             refusal = "NOT REFUSED"
         except ConnectorError as error:
+            if error.code not in PERMISSION_DENIALS:
+                raise
             refusal = error.code
         robot.lose_link()
         await robot_link.sync()

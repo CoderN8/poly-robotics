@@ -148,12 +148,12 @@ class PhysicalAdapter:
 
         self._moving = True
         try:
-            report = await self._move(motion)
+            report = await self._move(motion, request.expires_at)
         finally:
             self._moving = False
         return self._result(request, report.status, report.effect, report.reason, report.observations)
 
-    async def _move(self, motion: Motion) -> MotionReport:
+    async def _move(self, motion: Motion, expires_at: datetime) -> MotionReport:
         limit = motion.duration_ms / 1000 + self._motion_margin
         stops = self._stops
 
@@ -161,7 +161,8 @@ class PhysicalAdapter:
             # wait_for may start this later, so a stop can arrive first.
             if self._stops != stops:
                 return MotionReport(Status.STOPPED, Effect.NONE, "stopped_before_start")
-            return await self._driver.move(motion)
+            # The driver may have to wait before it can start, so it asks again at the last moment.
+            return await self._driver.move(motion, lambda: self._now() < expires_at)
 
         try:
             return await asyncio.wait_for(move_unless_stopped(), limit)

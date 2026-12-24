@@ -71,10 +71,10 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.driver.motions_started, 1)
 
     async def test_driver_that_hangs_or_fails_is_stopped(self):
-        async def hang(motion):
+        async def hang(motion, may_start):
             await asyncio.sleep(30)
 
-        async def fail(motion):
+        async def fail(motion, may_start):
             raise DriverError("synthetic")
         adapter = PhysicalAdapter(self.driver, motion_margin_seconds=0.05)
         for number, (move, reason) in enumerate(((hang, "no_confirmation_in_time"), (fail, "synthetic"))):

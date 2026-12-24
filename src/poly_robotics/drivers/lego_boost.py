@@ -331,8 +331,9 @@ class LegoBoostDriver:
         reply = await self._ask(lwp.request_value(port), lambda i: isinstance(i, lwp.Value) and i.port == port)
         return reply.payload
 
-    async def move(self, motion: Motion) -> MotionReport:
+    async def move(self, motion: Motion, may_start: Callable[[], bool] = lambda: True) -> MotionReport:
         stops = self._stops
+        too_late = False
         before = [await self.observe(q) for q in ("left_rotation", "right_rotation")]
         sign = self._mounting.forward_sign * motion.speed_percent
         left, right = motion.left * sign, motion.right * sign
@@ -340,7 +341,12 @@ class LegoBoostDriver:
         message = lwp.timed_drive(motion.duration_ms, *speeds)
 
         def go() -> bool:
+            # Called right before the write: the readings above and other messages take time.
+            nonlocal too_late
             if self._stops != stops:
+                return False
+            if not may_start():
+                too_late = True
                 return False
             self._motion_sent = True
             return True
@@ -351,6 +357,8 @@ class LegoBoostDriver:
                 lambda i: isinstance(i, lwp.Feedback) and i.port == lwp.PORT_AB and (i.finished or i.discarded),
                 motion.duration_ms / 1000 + self._reply_seconds, go)
         except DriverError as error:
+            if too_late:
+                return MotionReport(Status.REFUSED, Effect.NONE, "not_current", tuple(before))
             if error.reason == "stopped_before_start":
                 return MotionReport(Status.STOPPED, Effect.NONE, error.reason, tuple(before))
             if not self._motion_sent:

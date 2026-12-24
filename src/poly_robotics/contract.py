@@ -6,7 +6,7 @@ it is never permission to do it.
 
 import asyncio
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
@@ -225,8 +225,12 @@ class Driver(Protocol):
 
     async def observe(self, quantity: str) -> Observation: ...
 
-    async def move(self, motion: Motion) -> MotionReport:
-        """Run one time-limited movement. A stop() issued meanwhile must end or prevent it."""
+    async def move(self, motion: Motion, may_start: Callable[[], bool] = lambda: True) -> MotionReport:
+        """Run one time-limited movement. A stop() issued meanwhile must end or prevent it.
+
+        Ask may_start last, with nothing awaited between it and starting. If it says no,
+        do not move and report the movement refused as not_current.
+        """
 
     async def stop(self) -> None:
         """Stop all movement. Raises DriverError if the stop could not be sent."""

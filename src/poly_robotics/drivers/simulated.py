@@ -1,7 +1,7 @@
 """Two simulated bases that share an interface and little else. No hardware is reachable."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from ..contract import (
     Availability, AvailabilityStatement, Clock, Connection, DeviceIdentity, DriverError, DriverKind, Effect,
@@ -69,9 +69,11 @@ class _SimulatedBase:
         return Observation(quantity, source, self.identity.device_id, DriverKind.SIMULATED,
                            Availability.AVAILABLE, self._clock.now(), self._value(quantity), unit, limits=limits)
 
-    async def move(self, motion: Motion) -> MotionReport:
+    async def move(self, motion: Motion, may_start: Callable[[], bool] = lambda: True) -> MotionReport:
         if self._connection is not Connection.CONNECTED:
             raise DriverError("device_not_connected")
+        if not may_start():
+            return MotionReport(Status.REFUSED, Effect.NONE, "not_current")
         self._interrupt = asyncio.Event()
         self.motions_started += 1
         started = self._clock.now()

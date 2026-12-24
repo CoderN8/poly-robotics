@@ -3,15 +3,20 @@
 import asyncio
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+from poly_robotics.adapter import PhysicalAdapter
 from poly_robotics.ble import LEGO_SERVICE, ProbeError
 from poly_robotics.cli import build_parser, run
-from poly_robotics.contract import DriverError, Motion, Status
+from poly_robotics.contract import ActionRequest, DriverError, Effect, Motion, Status
 from poly_robotics.drivers import lwp
 from poly_robotics.drivers.bleak_link import BleakHubLink
-from poly_robotics.drivers.lego_boost import BUILDS, LegoBoostDriver, Mounting
+from poly_robotics.drivers.lego_boost import (
+    BUILDS, CONFIRMATION_PHRASE, LegoBoostDriver, Mounting, SupervisedLiveMode,
+)
 from poly_robotics.drivers.orientation import Orientation
+from poly_robotics.mobility import MOBILITY
 from poly_robotics.mounting_check import check_mounting
 from poly_robotics.telemetry import find_hub, read_sensors
 
@@ -134,6 +139,36 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             await driver.stop()
         await driver.disconnect()
         self.assertFalse([m for m in made[0].written if m[2] == 0x81])
+
+    async def test_request_that_expires_during_the_readings_never_starts(self):
+        class SlowReadings(SyntheticHub):
+            async def write_gatt_char(self, characteristic, message, response):
+                if message[2] == 0x81:
+                    self.written.append(bytes(message))
+                    self.say(0x82, message[3], 0x0A)
+                    return
+                await asyncio.sleep(0.03)
+                await super().write_gatt_char(characteristic, message, response)
+
+        async def drive(valid_seconds):
+            link, made = linked(SlowReadings)
+            live = SupervisedLiveMode(operator_present=True, hardware_secured=True, stop_ready=True,
+                                      phrase=CONFIRMATION_PHRASE)
+            adapter = PhysicalAdapter(LegoBoostDriver("test-hub", link, live=live, settle_seconds=0, reply_seconds=1))
+            await adapter.connect()
+            now = datetime.now(timezone.utc)
+            result = await adapter.execute(ActionRequest(
+                "r1", "actor", "consumer", "test-hub", MOBILITY, "drive", now, now + timedelta(seconds=valid_seconds),
+                {"direction": "forward", "speed_percent": 10, "duration_ms": 100}))
+            motions = [m for m in made[0].written if lwp.classify(m) is lwp.Write.MOTION]
+            await adapter.disconnect()
+            return result, len(motions)
+
+        late, motions = await drive(0.05)
+        self.assertEqual((late.status, late.reason, late.effect, motions),
+                         (Status.REFUSED, "not_current", Effect.NONE, 0))
+        in_time, motions = await drive(5)
+        self.assertEqual((in_time.status, motions), (Status.COMPLETED, 1))
 
     async def test_unplugged_silent_and_lost(self):
         link, made = linked()

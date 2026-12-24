@@ -77,6 +77,23 @@ class ConnectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(host.sessions, {})
         self.assertFalse([s for s in (*host.secrets.values(), "token-") if s in json.dumps(report)])
 
+    async def test_only_a_denial_counts_as_refused(self):
+        class Host(SyntheticHost):
+            reply = None
+
+            def answer(self, kind, body, token):
+                return self.reply if kind == "capability.invoke" else super().answer(kind, body, token)
+
+        for code in ("internal_error", "timeout", "capability_unavailable", "malformed_request"):
+            host = Host()
+            host.reply = code
+            with self.subTest(code=code), self.refused(code):
+                await run_demo(host, host.credentials())
+            self.assertEqual(host.sessions, {})
+        host = Host()
+        host.reply = {"outputs": {}}
+        self.assertEqual((await run_demo(host, host.credentials()))["status"], "failed")
+
     async def test_only_exact_simulated_drivers(self):
         class LookAlike(SimulatedDriver):
             pass
