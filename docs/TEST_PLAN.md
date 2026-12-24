@@ -1,6 +1,6 @@
 # Vernie communication and governed robotics testing plan
 
-**Status:** proposed; live hardware has not been tested in this repository.
+**Status:** in progress; see [Results](#results). No motor has been moved from this repository.
 
 Goal: use an assembled LEGO BOOST Vernie as the first reference testbed for a modular, independent physical embodiment adapter. StackChan is a later interchangeable device; there is no dependency on its arrival for the initial BLE tests.
 
@@ -25,6 +25,15 @@ Goal: use an assembled LEGO BOOST Vernie as the first reference testbed for a mo
 5. If unable to discover or connect, troubleshoot power, distance, permissions, competing BLE connections and the official Powered Up app without modifying firmware unnecessarily.
 
 V-02 is subsequent work: evaluate a supported version of pylgbst and confirm sensor/firmware compatibility. Prioritize actual measured telemetry over assumptions. Do not infer a calibrated distance from an uncalibrated relative sensor.
+
+## Results
+
+| Test | Date | Result | Not covered |
+|---|---|---|---|
+| V-01 | 2026-12-24 | Partial pass. Windows 11, Bleak 3.1.0, one Move Hub: 3 of 3 `probe` runs connected, found the LEGO service and disconnected, with no characteristic writes. One scan shortly before found no hub; cause not confirmed. | Hub switched off or in use by another session. |
+| V-02 | 2026-12-24 | Not yet run on hardware. The `sensors` command passes synthetic tests only. | Everything on real hardware. |
+
+V-02 uses this project's own small message set (`src/poly_robotics/drivers/lwp.py`), written from the public protocol, in place of pylgbst, so that every message sent can be checked against a list.
 
 ## Local evidence
 

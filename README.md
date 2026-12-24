@@ -3,7 +3,7 @@
 An independent robotics adapter and reference integration for the Cognitive Control Plane (CCP). Poly Robotics develops interchangeable physical devices and validates the CCP connector boundary without introducing vendor-specific robotics code into CCP itself.
 
 ## Current milestone: Vernie BLE discovery
-The first prototype is LEGO BOOST Vernie (Creative Toolbox 17101). The initial CLI only discovers candidate hubs and verifies a Bluetooth LE connection and the LEGO GATT service. It does not write characteristics, move motors, flash firmware, or connect to CCP.
+The first prototype is LEGO BOOST Vernie (Creative Toolbox 17101). The CLI discovers candidate hubs, verifies a Bluetooth LE connection and the LEGO GATT service, and reads attached parts and sensors. It does not move motors, flash firmware, or connect to CCP.
 
 ### Windows setup (PowerShell)
 Requires Python 3.11 or newer, Git and a BLE-capable computer.
@@ -26,6 +26,13 @@ Before scanning, close any phone/tablet app connected to the hub, enable Bluetoo
 ```
 
 The scan output is local and may contain Bluetooth identifiers. Redact addresses before sharing. A successful probe verifies communication with a LEGO service, not the exact device model, sensor values or motor behavior.
+
+### Read the sensors
+```powershell
+.\.venv\Scripts\python.exe -m poly_robotics sensors --samples 3
+```
+
+This lists what is plugged into the hub and reads distance, color, tilt, motor rotation, battery and voltage. Unlike `scan` and `probe`, it writes to the hub: small requests for values. The driver sends only an exact list of such requests and refuses motor messages, because this command never arms supervised live mode. Readings are uncalibrated, and a missing sensor is reported as unavailable. The hub turns itself off when idle; press its green button if it is not found.
 
 ### Tests
 ```powershell
