@@ -31,7 +31,14 @@ V-02 is subsequent work: evaluate a supported version of pylgbst and confirm sen
 | Test | Date | Result | Not covered |
 |---|---|---|---|
 | V-01 | 2026-12-24 | Partial pass. Windows 11, Bleak 3.1.0, one Move Hub: 3 of 3 `probe` runs connected, found the LEGO service and disconnected, with no characteristic writes. One scan shortly before found no hub; cause not confirmed. | Hub switched off or in use by another session. |
-| V-02 | 2026-12-24 | Partial pass. Three samples from one Move Hub at rest, motors blocked. All eight quantities were available. In the samples kept: distance 9 steps, color none, pitch 12 and roll 0 degrees, both motor counters -1 degree, battery 100 percent, 8.86 volts (nominal scaling). | Whether values change correctly when the robot, its sensor or its wheels move; firmware and parts list (not kept); unplugging a part. |
+| V-02 | 2026-12-24 | Partial pass. Three samples from one Move Hub at rest, motors blocked. All eight quantities were available. In the samples kept: distance 9 steps, color none, pitch 12 and roll 0 degrees, both motor counters -1 degree, battery 100 percent, 8.86 volts (nominal scaling). | Tilt axes, port B counter and left/right mapping (see below); unplugging a part. |
+
+**V-02 hands-on run (2026-12-24).** 46 seconds, about one sample a second, firmware 2.0.00.0017, motors blocked, link held throughout. A person moved things by hand; their actions were not logged against the clock.
+
+- Parts reported: built-in motors on A and B, vision sensor on C, external motor on D, tilt and voltage sensors.
+- Distance fell from 7 to 1 and rose again, twice. Color read red only at step 1; it read none at every greater distance.
+- The port A counter ("left" by assumption) moved from -1 to 49 degrees. The port B counter did not change. Which track was turned is not confirmed, so the left/right mapping is unverified.
+- Pitch stayed between -84 and -90 degrees and roll between 0 and 3, unlike the 12 degrees in the earlier run, so the hub was in a different orientation. This reading stops at 90 degrees, so with the hub upright it is a poor measure of the robot leaning. Tilt axes remain unverified.
 
 **Dropped connections (2026-12-24).** Before the V-02 pass the hub ended each connection about 0.1 seconds after accepting it, at good signal strength. The batteries were replaced and the hub's Windows pairing was removed together, after which the connection held. Which of the two fixed it is not known. The hub also stopped being found soon after some sessions and needed its button pressed.
 
