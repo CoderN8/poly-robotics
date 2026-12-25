@@ -6,6 +6,7 @@ messages and refuses motor messages unless a person armed supervised live mode.
 
 import asyncio
 import struct
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -45,9 +46,12 @@ class SupervisedLiveMode:
             raise ValueError("supervision lasts at most 300 seconds")
         self._clock = clock or Clock()
         self._until: datetime | None = self._clock.now() + timedelta(seconds=valid_seconds)
+        # Also counted without the computer's clock, which can be set back.
+        self._deadline = time.monotonic() + valid_seconds
 
     def allows_motion(self) -> bool:
-        return self._until is not None and self._clock.now() < self._until
+        return (self._until is not None and self._clock.now() < self._until
+                and time.monotonic() < self._deadline)
 
     def end(self) -> None:
         self._until = None
@@ -169,12 +173,15 @@ class LegoBoostDriver:
             raise
 
     async def disconnect(self) -> None:
+        if self._live is not None:
+            self._live.end()  # Braking is still possible after this.
         try:
             if self._motion_sent and self._connection is Connection.CONNECTED:
-                await self.stop()
+                try:
+                    await asyncio.wait_for(self.stop(), self._reply_seconds)
+                except TimeoutError:
+                    raise DriverError("stop_not_confirmed") from None
         finally:
-            if self._live is not None:
-                self._live.end()
             self._release("device_not_connected")
             self._forget()
             if self._connection is Connection.CONNECTED:
@@ -335,7 +342,7 @@ class LegoBoostDriver:
 
     async def move(self, motion: Motion, may_start: Callable[[], bool] = lambda: True) -> MotionReport:
         stops = self._stops
-        too_late = False
+        too_late = sent = False
         self.motion_started.clear()
         before = [await self.observe(q) for q in ("left_rotation", "right_rotation")]
         sign = self._mounting.forward_sign * motion.speed_percent
@@ -345,13 +352,13 @@ class LegoBoostDriver:
 
         def go() -> bool:
             # Called right before the write: the readings above and other messages take time.
-            nonlocal too_late
+            nonlocal too_late, sent
             if self._stops != stops:
                 return False
             if not may_start():
                 too_late = True
                 return False
-            self._motion_sent = True
+            sent = self._motion_sent = True
             self.motion_started.set()
             return True
 
@@ -365,7 +372,7 @@ class LegoBoostDriver:
                 return MotionReport(Status.REFUSED, Effect.NONE, "not_current", tuple(before))
             if error.reason == "stopped_before_start":
                 return MotionReport(Status.STOPPED, Effect.NONE, error.reason, tuple(before))
-            if not self._motion_sent:
+            if not sent:
                 return MotionReport(Status.REFUSED, Effect.NONE, error.reason, tuple(before))
             raise  # It may be moving: the adapter stops it and reports the outcome as unknown.
         after = [await self.observe(q) for q in ("left_rotation", "right_rotation")]

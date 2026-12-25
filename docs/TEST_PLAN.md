@@ -35,14 +35,14 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 2. Keep fingers, hair, sleeves and cables away from the tracks and gears.
 3. Keep a hand near the green button. Switching the hub off is the last resort if anything looks wrong.
 
-**Run** `python -m poly_robotics.motor_bench`. It asks three safety questions and for a typed phrase, then connects. Each step waits for Enter:
+**Run** `python -m poly_robotics.motor_bench`. It asks three safety questions and for a typed phrase with a code that changes every run, then connects. It needs a real terminal, so do not pipe or redirect it; copy the report from the screen. Each step waits for Enter, and keys pressed earlier are ignored:
 
 | Step | Movement | Passes when |
 |---|---|---|
 | 1 to 4 | Forward, reverse, turn left, turn right: 10 percent for 0.5 seconds each | The hub reports completion, both counters moved at least 10 degrees the right way and then stayed still, and the operator saw the same |
 | 5 | Forward for 1 second, with a stop sent after 0.3 seconds | The run is reported as stopped, both tracks turned less than 80 percent of the full distance, and the operator saw them stop early |
 
-**Limits in force.** At each step the tilt reading must show the robot on its back. Movement permission lasts five minutes and ends on any disconnection. The driver refuses more than 20 percent or 1 second. The hub times each movement itself. The test ends at the first step that does not pass, and brakes before disconnecting.
+**Limits in force.** At each step the tilt reading must show the robot on its back. Movement permission lasts five minutes and ends on any disconnection. The driver refuses more than 20 percent or 1 second. The hub times each movement itself. The test ends at the first step that does not pass, and brakes before disconnecting. If the link is lost it cannot brake; only the hub's own timer or its button can stop the motors.
 
 **Not shown by this test:** driving on the floor, distance or speed, obstacle stops, or what the motors do if the link drops mid-movement. Those belong to V-04.
 
@@ -77,6 +77,15 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 **Dropped connections (2026-12-24).** Before the V-02 pass the hub ended each connection about 0.1 seconds after accepting it, at good signal strength. The batteries were replaced and the hub's Windows pairing was removed together, after which the connection held. Which of the two fixed it is not known. The hub also stopped being found soon after some sessions and needed its button pressed.
 
 V-02 uses this project's own small message set (`src/poly_robotics/drivers/lwp.py`), written from the public protocol, in place of pylgbst, so that every message sent can be checked against a list.
+
+## Not claimed about the hardware
+
+- **Motors:** no motor has been run from this repository. Direction, speed, stopping and behavior after a lost link are unproven.
+- **Measurements:** no reading is calibrated. Distance is in coarse sensor steps, voltage uses nominal scaling, and motor counters are not a travelled distance.
+- **Identity:** a LEGO service or a hub name does not prove the exact model.
+- **Mounting:** the hub reports what is plugged in, not where it is mounted or what it turns.
+- **Safety:** there is no obstacle stop, fall protection or qualified emergency stop.
+- **Other devices:** no StackChan, M5Stack or other robot is supported. The second body is simulated.
 
 ## Local evidence
 

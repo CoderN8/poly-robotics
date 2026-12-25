@@ -42,7 +42,7 @@ This lists what is plugged into the hub and reads distance, color, tilt, motor r
 This asks you to lean the robot and turn its tracks by hand, and reports which hub axis points up, forward and left and which way each track counts. Lean (pitch and roll) needs this: `--build vernie` uses the values measured on our Vernie, and without a build it is unavailable. Check again after rebuilding. The robot does not move by itself.
 
 ### Supervised motor test
-**This moves real motors.** Follow [V-03](docs/TEST_PLAN.md#motor-test-v-03) and run it yourself, beside the robot. Never leave it to an agent or a script.
+**This moves real motors.** Follow [V-03](docs/TEST_PLAN.md#motor-test-v-03) and run it yourself, beside the robot. Never leave it to an agent or a script: it refuses piped input, but it cannot tell who is typing.
 
 ```powershell
 .\.venv\Scripts\python.exe -m poly_robotics.motor_bench

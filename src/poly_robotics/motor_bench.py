@@ -7,6 +7,7 @@ out of the diagnostic CLI, and nothing else in this project arms movement.
 import argparse
 import asyncio
 import json
+import secrets
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
@@ -50,7 +51,20 @@ class BenchStopped(RuntimeError):
     """The test ended early. The reason is short and safe to show."""
 
 
+def _discard_early_keys() -> None:
+    """Forget what was typed before a question, so an early Enter cannot answer it."""
+    try:
+        import msvcrt
+    except ImportError:
+        import termios
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    else:
+        while msvcrt.kbhit():
+            msvcrt.getwch()
+
+
 async def ask_in_terminal(text: str) -> str:
+    _discard_early_keys()
     return await asyncio.to_thread(input, text)
 
 
@@ -59,15 +73,19 @@ async def _yes(ask: Ask, question: str) -> bool:
 
 
 async def supervise(ask: Ask) -> SupervisedLiveMode:
-    """Only the person beside the robot can answer these."""
+    """Questions for the person beside the robot. Software cannot check the answers.
+
+    The code differs on every run, so prepared input does not arm movement.
+    """
     for question in CONDITIONS:
         if not await _yes(ask, question):
             raise BenchStopped("condition_not_met")
-    phrase = await ask(f'Type "{CONFIRMATION_PHRASE}" to allow short movements for five minutes: ')
-    if phrase.strip() != CONFIRMATION_PHRASE:
+    expected = f"{CONFIRMATION_PHRASE} {secrets.randbelow(9000) + 1000}"
+    typed = await ask(f'Type "{expected}" to allow short movements for five minutes: ')
+    if typed.strip() != expected:
         raise BenchStopped("phrase_not_typed")
     return SupervisedLiveMode(operator_present=True, hardware_secured=True, stop_ready=True,
-                              phrase=phrase.strip(), valid_seconds=300)
+                              phrase=CONFIRMATION_PHRASE, valid_seconds=300)
 
 
 class Bench:
@@ -114,10 +132,19 @@ class Bench:
         last = await self._counters()
         return last, all(abs(a - b) <= STILL_WITHIN_DEGREES for a, b in zip(first, last))
 
-    async def _finish(self, step: dict[str, Any], passed: bool, question: str) -> None:
-        """Keep the step whatever happens next, then ask what the person saw."""
-        step["passed"] = False
+    def _record(self, name: str, result: ActionResult) -> dict[str, Any]:
+        """Keep the step before anything else can fail."""
+        step = {"step": name, "result": result.status.value, "reason": result.reason, "passed": False}
         self.steps.append(step)
+        return step
+
+    async def _measure(self, step: dict[str, Any], before: tuple[float, float]) -> tuple[float, ...]:
+        after, still = await self._settled()
+        turned = tuple(b - a for a, b in zip(before, after))
+        step.update(turned_degrees=list(turned), still_afterwards=still)
+        return turned
+
+    async def _finish(self, step: dict[str, Any], passed: bool, question: str) -> None:
         if not step["still_afterwards"]:
             await self._adapter.stop()
             raise BenchStopped("still_moving_after_the_end")
@@ -130,9 +157,8 @@ class Bench:
         await self._ready(f"{name}, {SPEED_PERCENT} percent for {DURATION_MS / 1000} seconds")
         before = await self._counters()
         result = await self._adapter.execute(self._request(operation, direction, DURATION_MS))
-        after, still = await self._settled()
-        turned = tuple(b - a for a, b in zip(before, after))
-        step = _step(name, result, turned, still)
+        step = self._record(name, result)
+        turned = await self._measure(step, before)
         as_expected = all(t * sign >= MIN_TURN_DEGREES for t, sign in zip(turned, signs))
         left, right = ("forward" if sign > 0 else "backward" for sign in signs)
         await self._finish(step, result.status is Status.COMPLETED and as_expected,
@@ -142,6 +168,7 @@ class Bench:
         await self._ready(f"a {STOP_TEST_DURATION_MS / 1000} second forward run that is stopped early")
         before = await self._counters()
         loop = asyncio.get_running_loop()
+        self._driver.motion_started.clear()  # Still set by the previous step.
         moving = asyncio.create_task(self._adapter.execute(
             self._request("drive", "forward", STOP_TEST_DURATION_MS)))
         started = asyncio.create_task(self._driver.motion_started.wait())
@@ -159,20 +186,15 @@ class Bench:
             if not moving.done():
                 moving.cancel()  # The adapter brakes before this ends.
                 await asyncio.gather(moving, return_exceptions=True)
-        after, still = await self._settled()
-        turned = tuple(b - a for a, b in zip(before, after))
-        step = _step("stop early", result, turned, still)
+        step = self._record("stop early", result)
         step["stop_messages_accepted_after_ms"] = round((sent - asked) * 1000)
+        turned = await self._measure(step, before)
         # Full-length travel, judged from the shorter forward run at the same speed.
         full = [t * STOP_TEST_DURATION_MS / DURATION_MS for t in self.steps[0]["turned_degrees"]]
         step["share_of_full_travel"] = [round(t / f, 2) for t, f in zip(turned, full)]
-        stopped_early = all(share < 0.8 for share in step["share_of_full_travel"])
+        stopped_early = (all(share < 0.8 for share in step["share_of_full_travel"])
+                         and all(abs(t) > STILL_WITHIN_DEGREES for t in turned))
         await self._finish(step, result.status is Status.STOPPED and stopped_early, "Did both tracks stop early?")
-
-
-def _step(name: str, result: ActionResult, turned: tuple[float, float], still: bool) -> dict[str, Any]:
-    return {"step": name, "result": result.status.value, "reason": result.reason,
-            "turned_degrees": list(turned), "still_afterwards": still}
 
 
 async def run_bench(find_link: Callable[[], Awaitable[HubLink]], ask: Ask, **driver_options: Any) -> dict[str, Any]:
@@ -189,9 +211,15 @@ async def run_bench(find_link: Callable[[], Awaitable[HubLink]], ask: Ask, **dri
         reason = str(stopped)
     except DriverError as error:
         reason = error.reason
+    except Exception as error:
+        reason = type(error).__name__
     finally:
-        # Brakes first if anything was ever sent, then ends the permission to move.
-        await driver.disconnect()
+        # Ends the permission to move, and brakes if anything was ever sent.
+        try:
+            await driver.disconnect()
+        except Exception as error:
+            problem = error.reason if isinstance(error, DriverError) else type(error).__name__
+            reason = f"{reason}_then_{problem}" if reason else problem
     return {"status": "pass" if reason is None else "ended_early", "reason": reason, "test": "V-03",
             "assumed_build": "vernie", "firmware": driver.firmware, "speed_percent": SPEED_PERCENT,
             "steps": bench.steps}
@@ -212,6 +240,10 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Supervised motor test. This moves real motors.")
     parser.add_argument("--address", help="Explicit BLE address or device UUID from scan")
     args = parser.parse_args(argv)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("Motor test not run: a person must run it in a terminal, without pipes or redirection.",
+              file=sys.stderr)
+        return 1
     try:
         report = asyncio.run(_main(args))
     except (ProbeError, BenchStopped) as error:
@@ -228,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 1
     print(json.dumps(report, indent=2))
+    if report["status"] != "pass":
+        print("The test ended early. If anything is moving, press the green button.", file=sys.stderr)
     return 0 if report["status"] == "pass" else 1
 
 

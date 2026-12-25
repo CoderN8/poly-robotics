@@ -1,6 +1,10 @@
 """The supervised motor test against a synthetic hub. No radio or motor is used."""
 
+import asyncio
+import io
 import unittest
+from contextlib import redirect_stderr
+from unittest import mock
 
 from poly_robotics import cli, motor_bench
 from poly_robotics.drivers import lwp
@@ -47,7 +51,7 @@ class BenchTests(unittest.IsolatedAsyncioTestCase):
             for word, answer in changes.items():
                 if word in text:
                     return answer() if callable(answer) else answer
-            return CONFIRMATION_PHRASE if "Type" in text else "y" if "[y/n]" in text else ""
+            return text.split('"')[1] if "Type" in text else "y" if "[y/n]" in text else ""
         return ask
 
     def motions(self):
@@ -62,7 +66,7 @@ class BenchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.hubs[0].is_connected)
 
     async def test_no_connection_without_every_confirmation(self):
-        for changes in ({"back": "n"}, {"steady": ""}, {"green": "no"}, {"Type": "yes"}):
+        for changes in ({"back": "n"}, {"steady": ""}, {"green": "no"}, {"Type": "yes"}, {"Type": CONFIRMATION_PHRASE}):
             with self.subTest(changes=changes), self.assertRaises(BenchStopped):
                 await run_bench(self.link(), self.answers(**changes), **FAST)
         self.assertEqual(self.hubs, [])
@@ -106,6 +110,49 @@ class BenchTests(unittest.IsolatedAsyncioTestCase):
         report = await run_bench(self.link(Drifting), self.answers(), **FAST)
         self.assertEqual(report["reason"], "still_moving_after_the_end")
         self.assertTrue(self.hubs[0].of_kind(lwp.Write.STOP))
+
+    async def test_lost_link_keeps_the_step_it_interrupted(self):
+        class Dropping(LyingHub):
+            async def write_gatt_char(self, characteristic, message, response):
+                await super().write_gatt_char(characteristic, message, response)
+                if lwp.classify(message) is lwp.Write.MOTION:
+                    self.running[2].cancel()
+                    self.drop()
+        report = await run_bench(self.link(Dropping), self.answers(), **FAST)
+        self.assertEqual((report["status"], len(self.motions())), ("ended_early", 1))
+        self.assertEqual([(s["result"], s["passed"]) for s in report["steps"]], [("outcome_unknown", False)])
+
+    async def test_failed_brake_at_the_end_keeps_the_report(self):
+        def break_brakes():
+            self.hubs[0].broken_writes = 3
+            return "q"
+        report = await run_bench(self.link(), self.answers(**{"Next: reverse": break_brakes}), **FAST)
+        self.assertEqual(report["reason"], "ended_by_operator_then_stop_not_sent")
+        self.assertTrue(report["steps"][0]["passed"])
+        self.assertFalse(self.hubs[0].is_connected)
+
+    async def test_hanging_brake_does_not_block_disconnection(self):
+        class Hanging(LyingHub):
+            async def write_gatt_char(self, characteristic, message, response):
+                if lwp.classify(message) is lwp.Write.STOP:
+                    await asyncio.sleep(30)
+                await super().write_gatt_char(characteristic, message, response)
+        report = await asyncio.wait_for(
+            run_bench(self.link(Hanging), self.answers(**{"Next: reverse": "q"}), **FAST), 5)
+        self.assertEqual(report["reason"], "ended_by_operator_then_stop_not_confirmed")
+
+    async def test_stop_test_needs_some_movement(self):
+        def block_tracks():
+            self.hubs[0].degrees_per_second = 0
+            return ""
+        report = await run_bench(self.link(), self.answers(**{"stopped early": block_tracks}), **FAST)
+        self.assertEqual((report["reason"], report["steps"][-1]["passed"]), ("step_did_not_pass", False))
+
+    def test_prepared_input_is_refused_before_anything_else(self):
+        with mock.patch("sys.stdin", io.StringIO("y\ny\ny\n")), mock.patch.object(motor_bench, "_main") as run:
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(motor_bench.main([]), 1)
+        run.assert_not_called()
 
     def test_diagnostic_cli_has_no_motor_command(self):
         for word in ("motor", "motor_bench", "drive", "move"):
