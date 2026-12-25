@@ -1,6 +1,6 @@
 # Vernie communication and governed robotics testing plan
 
-**Status:** in progress; see [Results](#results). No motor has been moved from this repository yet.
+**Status:** in progress; see [Results](#results). Motors have run only in the supervised V-03 test, with the robot on its back.
 
 Goal: use an assembled LEGO BOOST Vernie as the first reference testbed for a modular, independent physical embodiment adapter. StackChan is a later interchangeable device; there is no dependency on its arrival for the initial BLE tests.
 
@@ -52,6 +52,7 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 |---|---|---|---|
 | V-01 | 2026-12-24 | Partial pass. Windows 11, Bleak 3.1.0, one Move Hub: 3 of 3 `probe` runs connected, found the LEGO service and disconnected, with no characteristic writes. One scan shortly before found no hub; cause not confirmed. | Hub switched off or in use by another session. |
 | V-02 | 2026-12-24 | Pass, with limits (see the runs below). First run: three samples from one Move Hub at rest, motors blocked. All eight quantities were available. In the samples kept: distance 9 steps, color none, pitch 12 and roll 0 degrees, both motor counters -1 degree, battery 100 percent, 8.86 volts (nominal scaling). | Accuracy of any reading; readings while driving; a link lost during a reading on real hardware. |
+| V-03 | 2026-12-25 | Pass, with limits (see the run below). One Vernie on its back, commit `d3eb978`, 10 percent speed: forward, reverse, left turn, right turn and an early stop each did what was asked, by both the counters and the operator. | Movement duration was not timed; one run only; driving on the floor, other speeds, obstacle stops and a link lost while moving. |
 | V-05 | 2026-12-24 | Partial pass, synthetic only. Against a CCP host in mock mode (`0e3e9df`, protocol 0.3), two simulated robots signed in with their own credentials and declared versioned capabilities. A separate client saw 10 with the first robot, 8 with its sensor unplugged, 10 again, 1 after the link was lost, 4 with the other body and 0 at the end. A drive request from a client not registered to invoke was refused as `outside_session_scope`; no simulated movement ran. A host in standard mode was refused before any credential was sent. | Requests and outcomes through CCP, which it does not support yet (see [findings](CCP_FINDINGS.md)); revoking a credential on a real host. |
 
 **V-02 hands-on run (2026-12-24).** 46 seconds, about one sample a second, firmware 2.0.00.0017, motors blocked, link held throughout. A person moved things by hand; their actions were not logged against the clock.
@@ -65,7 +66,7 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 
 - Raw gravity at rest (1, -63, 4), leaning forward (1, -58, -27), leaning to its left (29, -57, 4). So the hub's -y points up, +z forward and -x to the robot's left. These three are consistent with a right-handed sensor.
 - Computed lean: rest -4 pitch and -1 roll; forward 25 pitch; left -27 roll. The poses were held at about 30 degrees by eye, so accuracy is not established.
-- Turning the left track forward by hand changed only port A, by 32 degrees; the right track only port B, by 28. Both count up when turned forward. That the motors drive forward at positive speed is expected from this but unproven until V-03.
+- Turning the left track forward by hand changed only port A, by 32 degrees; the right track only port B, by 28. Both count up when turned forward. That the motors drive forward at positive speed was confirmed later by V-03.
 
 **Live lean and unplug check (2026-12-24).** Same robot, `vernie` mounting, moved by hand, motors blocked. Two recordings, 75 and 40 seconds; the link held in both.
 
@@ -74,13 +75,29 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 - Beyond roughly 60 degrees of pitch, roll is reported as unknown, by design: too little gravity is left on that axis to tell. The reason given is `implausible_reading`, which does not say so clearly.
 - Unplugging the vision sensor: one sample read unknown, then distance and color were unavailable (`not_attached`) while lean and battery kept reading. Both returned by themselves within one sample of plugging it back in.
 
+**Motor test (2026-12-25).** One run of `motor_bench` at commit `d3eb978`, firmware 2.0.00.0017, robot on its back, 10 percent speed. Reported by the operator from their terminal. Counter changes are in degrees:
+
+| Step | Left | Right | Outcome |
+|---|---|---|---|
+| Forward, 0.5 s | 130 | 132 | Completed, then still |
+| Reverse, 0.5 s | -150 | -120 | Completed, then still |
+| Turn to its left, 0.5 s | -138 | 130 | Completed, then still |
+| Turn to its right, 0.5 s | 128 | -130 | Completed, then still |
+| Forward, 1 s, stopped early | 78 | 72 | Stopped, then still |
+
+- Positive speed drives each track forward, and left and right are the right way round.
+- The early stop was sent 0.3 seconds after the movement was accepted. The tracks covered 30 and 27 percent of the distance estimated for the full second (twice the forward step), so they stopped well before the hub's own timer would have ended the run.
+- All three brake messages were accepted 474 ms after the stop was asked for. The short travel suggests the first one took effect sooner, but the time to standstill was not measured.
+- In reverse the left track turned 25 percent further than the right. With one run, off the ground, the cause and whether it repeats are unknown. It would make the robot curve.
+- An earlier attempt the same day refused to start because the scan found more than one possible hub. It ran once the hub was named with `--address`. The other device was not identified.
+
 **Dropped connections (2026-12-24).** Before the V-02 pass the hub ended each connection about 0.1 seconds after accepting it, at good signal strength. The batteries were replaced and the hub's Windows pairing was removed together, after which the connection held. Which of the two fixed it is not known. The hub also stopped being found soon after some sessions and needed its button pressed.
 
 V-02 uses this project's own small message set (`src/poly_robotics/drivers/lwp.py`), written from the public protocol, in place of pylgbst, so that every message sent can be checked against a list.
 
 ## Not claimed about the hardware
 
-- **Motors:** no motor has been run from this repository. Direction, speed, stopping and behavior after a lost link are unproven.
+- **Motors:** direction and an early stop were shown once, at 10 percent, with the tracks off the ground. Driving under load, actual speed, stopping distance and behavior after a lost link are unproven.
 - **Measurements:** no reading is calibrated. Distance is in coarse sensor steps, voltage uses nominal scaling, and motor counters are not a travelled distance.
 - **Identity:** a LEGO service or a hub name does not prove the exact model.
 - **Mounting:** the hub reports what is plugged in, not where it is mounted or what it turns.
