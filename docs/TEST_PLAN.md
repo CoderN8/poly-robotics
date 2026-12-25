@@ -52,7 +52,7 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 |---|---|---|---|
 | V-01 | 2026-12-24 | Partial pass. Windows 11, Bleak 3.1.0, one Move Hub: 3 of 3 `probe` runs connected, found the LEGO service and disconnected, with no characteristic writes. One scan shortly before found no hub; cause not confirmed. | Hub switched off or in use by another session. |
 | V-02 | 2026-12-24 | Pass, with limits (see the runs below). First run: three samples from one Move Hub at rest, motors blocked. All eight quantities were available. In the samples kept: distance 9 steps, color none, pitch 12 and roll 0 degrees, both motor counters -1 degree, battery 100 percent, 8.86 volts (nominal scaling). | Accuracy of any reading; readings while driving; a link lost during a reading on real hardware. |
-| V-03 | 2026-12-25 | Pass, with limits (see the run below). One Vernie on its back, commit `d3eb978`, 10 percent speed: forward, reverse, left turn, right turn and an early stop each did what was asked, by both the counters and the operator. | Movement duration was not timed; one run only; driving on the floor, other speeds, obstacle stops and a link lost while moving. |
+| V-03 | 2026-12-25 | Partial pass; turn direction disputed (see the run below). One Vernie on its back, commit `d3eb978`, 10 percent speed: forward, reverse and an early stop did what was asked, by both the counters and the operator. The program reported all five steps as passed, but the operator then said both turns looked reversed. | Turn direction; movement duration was not timed; one run only; driving on the floor, other speeds, obstacle stops and a link lost while moving. |
 | V-05 | 2026-12-24 | Partial pass, synthetic only. Against a CCP host in mock mode (`0e3e9df`, protocol 0.3), two simulated robots signed in with their own credentials and declared versioned capabilities. A separate client saw 10 with the first robot, 8 with its sensor unplugged, 10 again, 1 after the link was lost, 4 with the other body and 0 at the end. A drive request from a client not registered to invoke was refused as `outside_session_scope`; no simulated movement ran. A host in standard mode was refused before any credential was sent. | Requests and outcomes through CCP, which it does not support yet (see [findings](CCP_FINDINGS.md)); revoking a credential on a real host. |
 
 **V-02 hands-on run (2026-12-24).** 46 seconds, about one sample a second, firmware 2.0.00.0017, motors blocked, link held throughout. A person moved things by hand; their actions were not logged against the clock.
@@ -85,7 +85,8 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 | Turn to its right, 0.5 s | 128 | -130 | Completed, then still |
 | Forward, 1 s, stopped early | 78 | 72 | Stopped, then still |
 
-- Positive speed drives each track forward, and left and right are the right way round.
+- Positive speed drives both tracks forward.
+- **Turn direction is unresolved.** The operator answered yes to both turn questions, then reported that the robot seemed to turn to its own right when asked for left, and to its left when asked for right. The counters show the tracks ran as commanded: port A backward and port B forward for left. That is a left turn only if port A really is the left track. Either the ports are swapped, or a turn is hard to judge with the robot on its back. Do not drive it on the floor until this is settled.
 - The early stop was sent 0.3 seconds after the movement was accepted. The tracks covered 30 and 27 percent of the distance estimated for the full second (twice the forward step), so they stopped well before the hub's own timer would have ended the run.
 - All three brake messages were accepted 474 ms after the stop was asked for. The short travel suggests the first one took effect sooner, but the time to standstill was not measured.
 - In reverse the left track turned 25 percent further than the right. With one run, off the ground, the cause and whether it repeats are unknown. It would make the robot curve.
@@ -97,7 +98,7 @@ V-02 uses this project's own small message set (`src/poly_robotics/drivers/lwp.p
 
 ## Not claimed about the hardware
 
-- **Motors:** direction and an early stop were shown once, at 10 percent, with the tracks off the ground. Driving under load, actual speed, stopping distance and behavior after a lost link are unproven.
+- **Motors:** forward, reverse and an early stop were shown once, at 10 percent, with the tracks off the ground. Turn direction is disputed. Driving under load, actual speed, stopping distance and behavior after a lost link are unproven.
 - **Measurements:** no reading is calibrated. Distance is in coarse sensor steps, voltage uses nominal scaling, and motor counters are not a travelled distance.
 - **Identity:** a LEGO service or a hub name does not prove the exact model.
 - **Mounting:** the hub reports what is plugged in, not where it is mounted or what it turns.
