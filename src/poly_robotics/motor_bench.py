@@ -162,7 +162,8 @@ class Bench:
         as_expected = all(t * sign >= MIN_TURN_DEGREES for t, sign in zip(turned, signs))
         left, right = ("forward" if sign > 0 else "backward" for sign in signs)
         await self._finish(step, result.status is Status.COMPLETED and as_expected,
-                           f"Did its own left track run {left} and its right track {right}, then both stop?")
+                           f"From behind its head, its own left is your left. Did its own left track run {left} "
+                           f"and its right track {right}, then both stop?")
 
     async def _stop_test(self) -> None:
         await self._ready(f"a {STOP_TEST_DURATION_MS / 1000} second forward run that is stopped early")

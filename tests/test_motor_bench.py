@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import struct
 import unittest
 from contextlib import redirect_stderr
 from unittest import mock
@@ -64,6 +65,12 @@ class BenchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.motions()), 5)
         self.assertIsNone(self.hubs[0].running)
         self.assertFalse(self.hubs[0].is_connected)
+
+    async def test_vernie_turns_left_by_driving_port_a_forward(self):
+        # Port A is its right track: turning the real robot counterclockwise by hand showed it.
+        await run_bench(self.link(), self.answers(), **FAST)
+        speeds = [struct.unpack("bb", bytes(m[8:10])) for m in self.motions()]
+        self.assertEqual(speeds, [(10, 10), (-10, -10), (10, -10), (-10, 10), (10, 10)])
 
     async def test_no_connection_without_every_confirmation(self):
         for changes in ({"back": "n"}, {"steady": ""}, {"green": "no"}, {"Type": "yes"}, {"Type": CONFIRMATION_PHRASE}):
