@@ -1,7 +1,7 @@
 """Supervised motor test (V-03) for a Vernie lying on its back. This moves real motors.
 
 Run with python -m poly_robotics.motor_bench, by the person beside the robot. It is kept
-out of the diagnostic CLI, and nothing else in this project arms movement.
+out of the diagnostic CLI. Only this and lost_link_test, which asks the same questions, arm movement.
 """
 
 import argparse

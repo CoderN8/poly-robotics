@@ -29,6 +29,7 @@ Mock CCP must never connect to real hardware, use private data or cause physical
 - `src/poly_robotics/contract.py`, `mobility.py`, `adapter.py`: draft device-neutral boundary.
 - `src/poly_robotics/drivers/`: LEGO messages and write filter, BLE link, LEGO driver, simulated bases.
 - `src/poly_robotics/motor_bench.py`: supervised motor test, run on its own by the person beside the robot.
+- `src/poly_robotics/lost_link_test.py`: supervised lost-link test, run the same way. It drops the link on purpose, without braking.
 - `src/poly_robotics/ccp/`: connector protocol client, simulated-device connector and demo.
 - `src/poly_robotics/cli.py`: explicit local commands and JSON output.
 - `tests/`: deterministic fake-device tests only.
