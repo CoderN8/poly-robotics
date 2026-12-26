@@ -1,6 +1,6 @@
 # Floor safety plan (V-04)
 
-**Status:** proposed, for review. None of these tests has been run, and the code they need is not written. Part of CCP-59.
+**Status:** proposed, for review. The lost-link program (stage B) and its simulated case are written; nothing here has run on the robot, and the code for the other tests is not written. Part of CCP-59.
 
 **Goal:** show that Vernie stops safely when the link drops or something is in the way, then make one small supervised turn on the floor. Passing this plan does not let CCP move the robot; see [What this cannot prove](#what-this-cannot-prove).
 
@@ -42,7 +42,7 @@ Each stage needs a full pass of the one before. A failure stops the plan until i
 
 | Case | Must happen |
 |---|---|
-| Link drops mid-movement | Outcome is unknown, permission ends, and nothing is sent after reconnecting |
+| Link drops mid-movement (written, passes) | Outcome is unknown, permission ends, and nothing is sent after reconnecting |
 | Path not clear for the whole movement | Refused, no movement message sent |
 | Distance missing, unreadable, or older than 0.3 seconds | Refused before a movement; a stop during one |
 | Something appears during a forward movement | Stop sent on the first reading at or below the limit |
@@ -53,7 +53,17 @@ Each stage needs a full pass of the one before. A failure stops the plan until i
 
 ## B. Lost link and power, robot on its back
 
-Setup as in V-03. Film the tracks with a phone and count time from the video: the PC cannot measure anything once the link is gone. Each run is 1 second forward. The program interrupts L1 and L2 about 0.3 seconds in. The normal disconnect brakes first, so L1 and L2 need a test-only way to drop the link **without** braking.
+Setup as in V-03. Film the tracks with a phone and count time from the video: the PC cannot measure anything once the link is gone. Each run is 1 second forward. The program interrupts L1 and L2 about 0.3 seconds in. The normal disconnect brakes first, so the test program drops the link **without** braking.
+
+Run one test at a time, from the terminal, with the address that `scan` shows:
+
+```powershell
+python -m poly_robotics.lost_link_test close --address <address>
+```
+
+Use `close` for L1, `kill` for L2 and `button` for L3. Each does three runs, with L4 after each. The program asks the safety questions and a new code before every run, because a lost link ends the permission to move.
+
+**The hub's light must be in the film.** Windows can report a link as closed while the radio still holds it, so the PC cannot prove when the link was lost. If the light is still steadily lit when the tracks stop, the run is inconclusive and does not pass: the hub may have stopped with the link still there.
 
 | Test | Interruption | Runs | Pass |
 |---|---|---|---|
