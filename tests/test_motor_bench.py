@@ -21,6 +21,7 @@ FAST = {"settle_seconds": 0, "reply_seconds": 0.3}
 
 class LyingHub(MotorHub):
     gravity = ON_BACK
+    degrees_per_second = 3000  # Well past the least turn that passes, even if a timer is a little early.
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

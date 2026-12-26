@@ -170,11 +170,67 @@ class MotionTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(30)  # The hub acts on it, but the write never finishes.
         hub = await self.start(Stuck)
         task = await self.moving()
-        await asyncio.wait_for(self.adapter.stop(), 0.85)  # Before the hub would end the run itself.
+        stopping = asyncio.create_task(self.adapter.stop())
+        await asyncio.sleep(0.75)  # Before the hub would end the run itself.
         self.assertEqual(hub.of_kind(lwp.Write.STOP), BRAKES)
         self.assertIsNone(hub.running)
+        # The write is still open, so the hub might act on it again.
+        with self.assertRaisesRegex(DriverError, "stop_not_confirmed"):
+            await stopping
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+    def late_hub(self, seconds):
+        class Late(MotorHub):
+            async def write_gatt_char(self, characteristic, message, response):
+                if lwp.classify(message) is lwp.Write.MOTION:
+                    await asyncio.sleep(seconds)  # Stalls before it reaches the hub.
+                await super().write_gatt_char(characteristic, message, response)
+        return Late
+
+    def assert_braked_after_the_motion(self, hub):
+        sent = [m for m in hub.written if lwp.classify(m) is not lwp.Write.TELEMETRY]
+        motions = [i for i, m in enumerate(sent) if lwp.classify(m) is lwp.Write.MOTION]
+        self.assertEqual(len(motions), 1)
+        self.assertEqual(sent[:3], BRAKES)  # Straight away.
+        self.assertEqual(sent[motions[0] + 1:][-3:], BRAKES)
+        self.assertIsNone(hub.running)
+
+    async def test_stop_is_confirmed_only_after_a_late_motion_is_braked(self):
+        hub = await self.start(self.late_hub(1))
+        task = await self.moving()
+        await self.adapter.stop()
+        self.assert_braked_after_the_motion(hub)
+        self.assertIsNot((await task).status, Status.COMPLETED)
+
+    async def test_very_late_motion_is_unconfirmed_but_still_braked(self):
+        hub = await self.start(self.late_hub(2.1), margin=3)
+        task = await self.moving()
+        with self.assertRaisesRegex(DriverError, "stop_not_confirmed"):
+            await self.adapter.stop()
+        self.assertEqual(hub.of_kind(lwp.Write.MOTION), [])
+        await asyncio.sleep(1)
+        self.assert_braked_after_the_motion(hub)
+        self.assertIsNot((await task).status, Status.COMPLETED)
+
+    async def test_cancelled_motion_that_arrives_late_is_braked(self):
+        hub = await self.start(self.late_hub(0.8))
+        task = await self.moving()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assert_braked_after_the_motion(hub)
+
+    async def test_no_second_motion_while_one_is_still_on_its_way(self):
+        hub = await self.start(self.late_hub(0.7))
+        first = asyncio.create_task(self.driver.move(Motion(1, 1, 10, 100)))
+        await asyncio.wait_for(self.driver.motion_started.wait(), 1)
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        second = await self.driver.move(Motion(1, 1, 10, 100))
+        self.assertEqual((second.status, second.reason), (Status.REFUSED, "earlier_motion_unfinished"))
+        await self.driver.stop()
+        self.assert_braked_after_the_motion(hub)
 
     async def test_silent_hub_is_braked_and_reported_unknown(self):
         class Silent(MotorHub):
