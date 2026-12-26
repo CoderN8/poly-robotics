@@ -131,6 +131,51 @@ class MotionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(hub.running)
         await task
 
+    async def test_one_hanging_brake_does_not_block_the_others(self):
+        for hanging in range(3):
+            class Hanging(MotorHub):
+                async def write_gatt_char(self, characteristic, message, response):
+                    if message == BRAKES[hanging]:
+                        await asyncio.sleep(30)
+                    await super().write_gatt_char(characteristic, message, response)
+            with self.subTest(hanging=hanging):
+                hub = await self.start(Hanging)
+                task = await self.moving()
+                # Through the adapter, so its own limit must leave time for all three.
+                with self.assertRaisesRegex(DriverError, "stop_not_confirmed"):
+                    await self.adapter.stop()
+                self.assertEqual(hub.of_kind(lwp.Write.STOP), BRAKES[:hanging] + BRAKES[hanging + 1:])
+                self.assertIsNone(hub.running)
+                self.assertIs((await asyncio.wait_for(task, 0.5)).status, Status.STOPPED)
+
+    async def test_every_brake_is_tried_when_all_hang(self):
+        tried = []
+
+        class Hanging(MotorHub):
+            async def write_gatt_char(self, characteristic, message, response):
+                if message in BRAKES:
+                    tried.append(message)
+                    await asyncio.sleep(30)
+                await super().write_gatt_char(characteristic, message, response)
+        await self.start(Hanging)
+        with self.assertRaisesRegex(DriverError, "stop_not_confirmed"):
+            await self.adapter.stop()
+        self.assertEqual(tried, BRAKES)
+
+    async def test_stuck_message_does_not_hold_back_the_brakes(self):
+        class Stuck(MotorHub):
+            async def write_gatt_char(self, characteristic, message, response):
+                await super().write_gatt_char(characteristic, message, response)
+                if lwp.classify(message) is lwp.Write.MOTION:
+                    await asyncio.sleep(30)  # The hub acts on it, but the write never finishes.
+        hub = await self.start(Stuck)
+        task = await self.moving()
+        await asyncio.wait_for(self.adapter.stop(), 0.85)  # Before the hub would end the run itself.
+        self.assertEqual(hub.of_kind(lwp.Write.STOP), BRAKES)
+        self.assertIsNone(hub.running)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
     async def test_silent_hub_is_braked_and_reported_unknown(self):
         class Silent(MotorHub):
             answers_motion = False

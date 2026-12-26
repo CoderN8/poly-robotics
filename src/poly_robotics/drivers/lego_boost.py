@@ -21,6 +21,11 @@ from ..contract import (
 from ..mobility import QUANTITIES
 
 CONFIRMATION_PHRASE = "I AM WATCHING THE ROBOT"
+# Each brake message has its own limit, so one that hangs cannot use up the time of the others.
+# All three together must stay below the adapter's stop limit of 2 seconds.
+BRAKE_SECONDS = 0.6
+# How long a brake message waits its turn behind another message before it is sent anyway.
+BRAKE_QUEUE_SECONDS = 0.2
 
 
 class HubLink(Protocol):
@@ -90,6 +95,23 @@ class _GuardedLink:
 
     async def close(self) -> None:
         await self.__link.close()
+
+    async def brake(self, message: bytes) -> None:
+        """Send a brake message, even if an earlier message is stuck and never finishes."""
+        if lwp.classify(message) is not lwp.Write.STOP:
+            raise DriverError("message_not_allowed")
+        if self._live is None:
+            raise DriverError("supervised_live_mode_not_armed")
+        try:
+            async with asyncio.timeout(BRAKE_QUEUE_SECONDS):
+                await self._order.acquire()
+        except TimeoutError:
+            await self.__link.send(message)
+            return
+        try:
+            await self.__link.send(message)
+        finally:
+            self._order.release()
 
     async def send(self, message: bytes, still_wanted: Callable[[], bool] = lambda: True) -> None:
         async with self._order:
@@ -178,10 +200,7 @@ class LegoBoostDriver:
             self._live.end()  # Braking is still possible after this.
         try:
             if self._motion_sent and self._connection is Connection.CONNECTED:
-                try:
-                    await asyncio.wait_for(self.stop(), self._reply_seconds)
-                except TimeoutError:
-                    raise DriverError("stop_not_confirmed") from None
+                await self.stop()  # Limits its own time.
         finally:
             self._release("device_not_connected")
             self._forget()
@@ -384,12 +403,15 @@ class LegoBoostDriver:
         return MotionReport(Status.COMPLETED, Effect.PHYSICAL, None, seen)
 
     async def stop(self) -> None:
-        """Send every brake message, even if one fails. The hub's own timer is the second line."""
+        """Send every brake message, even if one fails or hangs. The hub's own timer is the second line."""
         self._stops += 1
         problem: Exception | None = None
         for message in lwp.brake_messages():
             try:
-                await self._link.send(message)
+                async with asyncio.timeout(BRAKE_SECONDS):
+                    await self._link.brake(message)
+            except TimeoutError:
+                problem = DriverError("stop_not_confirmed")
             except Exception as error:
                 problem = error
         if isinstance(problem, DriverError):
