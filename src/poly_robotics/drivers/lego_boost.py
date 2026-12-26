@@ -6,6 +6,7 @@ messages and refuses motor messages unless a person armed supervised live mode.
 
 import asyncio
 import struct
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,6 +21,13 @@ from ..contract import (
 from ..mobility import QUANTITIES
 
 CONFIRMATION_PHRASE = "I AM WATCHING THE ROBOT"
+# Each brake message has its own limit, so one that hangs cannot use up the time of the others.
+# All three together must stay below the adapter's stop limit of 2 seconds.
+BRAKE_SECONDS = 0.6
+# How long a brake message waits its turn behind another message before it is sent anyway.
+BRAKE_QUEUE_SECONDS = 0.2
+# How long a stop waits for a movement message that is still on its way, to brake again behind it.
+LATE_MOTION_SECONDS = 1.0
 
 
 class HubLink(Protocol):
@@ -45,9 +53,12 @@ class SupervisedLiveMode:
             raise ValueError("supervision lasts at most 300 seconds")
         self._clock = clock or Clock()
         self._until: datetime | None = self._clock.now() + timedelta(seconds=valid_seconds)
+        # Also counted without the computer's clock, which can be set back.
+        self._deadline = time.monotonic() + valid_seconds
 
     def allows_motion(self) -> bool:
-        return self._until is not None and self._clock.now() < self._until
+        return (self._until is not None and self._clock.now() < self._until
+                and time.monotonic() < self._deadline)
 
     def end(self) -> None:
         self._until = None
@@ -66,7 +77,8 @@ class Mounting:
             raise ValueError("left_port is A or B and forward_sign is 1 or -1")
 
 
-# Measured with the mounting check on one assembled robot of each build. Check again after rebuilding.
+# Measured on one assembled robot of each build. Check again after rebuilding. The left port
+# comes from rolling one track by hand; no turn on the ground has confirmed it yet.
 BUILDS = {
     "vernie": Mounting(left_port="A", forward_sign=1, orientation=Orientation(up="-y", forward="+z", left="-x")),
 }
@@ -79,12 +91,39 @@ class _GuardedLink:
         self.__link = link
         self._live = live
         self._order = asyncio.Lock()
+        self._motion: asyncio.Task | None = None
+
+    @property
+    def motion_on_its_way(self) -> asyncio.Task | None:
+        """The movement message whose write has not finished. The hub may still act on it."""
+        return self._motion if self._motion is not None and not self._motion.done() else None
 
     async def open(self, on_message, on_lost) -> None:
         await self.__link.open(on_message, on_lost)
 
     async def close(self) -> None:
-        await self.__link.close()
+        try:
+            await self.__link.close()
+        finally:
+            if self._motion is not None:
+                self._motion.cancel()
+
+    async def brake(self, message: bytes) -> None:
+        """Send a brake message, even if an earlier message is stuck and never finishes."""
+        if lwp.classify(message) is not lwp.Write.STOP:
+            raise DriverError("message_not_allowed")
+        if self._live is None:
+            raise DriverError("supervised_live_mode_not_armed")
+        try:
+            async with asyncio.timeout(BRAKE_QUEUE_SECONDS):
+                await self._order.acquire()
+        except TimeoutError:
+            await self.__link.send(message)
+            return
+        try:
+            await self.__link.send(message)
+        finally:
+            self._order.release()
 
     async def send(self, message: bytes, still_wanted: Callable[[], bool] = lambda: True) -> None:
         async with self._order:
@@ -96,9 +135,17 @@ class _GuardedLink:
                 raise DriverError("supervised_live_mode_not_armed")
             if kind is lwp.Write.MOTION and not self._live.allows_motion():
                 raise DriverError("supervised_live_mode_ended")
+            if kind is lwp.Write.MOTION and self.motion_on_its_way is not None:
+                raise DriverError("earlier_motion_unfinished")
             if not still_wanted():
                 raise DriverError("stopped_before_start")
-            await self.__link.send(message)
+            if kind is not lwp.Write.MOTION:
+                await self.__link.send(message)
+                return
+            # Giving up on this write does not recall it, so it stays known until it really ends.
+            self._motion = asyncio.create_task(self.__link.send(message))
+            self._motion.add_done_callback(lambda task: task.cancelled() or task.exception())
+            await asyncio.shield(self._motion)
 
 
 _VISION_NOTE = "Uncalibrated steps, nominally about an inch each. Depends on surface and light."
@@ -134,6 +181,10 @@ class LegoBoostDriver:
         self._reading = asyncio.Lock()
         self._stops = 0
         self._motion_sent = False
+        self._late_brake: asyncio.Task | None = None
+        self._late_motion: asyncio.Task | None = None  # The movement it brakes behind.
+        # Set once the current movement has been cleared to be sent to the hub.
+        self.motion_started = asyncio.Event()
         self._forget()
 
     def _forget(self) -> None:
@@ -167,12 +218,12 @@ class LegoBoostDriver:
             raise
 
     async def disconnect(self) -> None:
+        if self._live is not None:
+            self._live.end()  # Braking is still possible after this.
         try:
             if self._motion_sent and self._connection is Connection.CONNECTED:
-                await self.stop()
+                await self.stop()  # Limits its own time.
         finally:
-            if self._live is not None:
-                self._live.end()
             self._release("device_not_connected")
             self._forget()
             if self._connection is Connection.CONNECTED:
@@ -213,8 +264,9 @@ class LegoBoostDriver:
         entry = (lambda item: wanted(item) or _is_error(item, command), future)
         self._waiting.append(entry)
         try:
-            await self._link.send(message, still_wanted)
-            item = await asyncio.wait_for(future, seconds or self._reply_seconds)
+            async with asyncio.timeout(seconds or self._reply_seconds):
+                await self._link.send(message, still_wanted)
+                item = await future
         except TimeoutError:
             raise DriverError("no_reply") from None
         finally:
@@ -333,7 +385,8 @@ class LegoBoostDriver:
 
     async def move(self, motion: Motion, may_start: Callable[[], bool] = lambda: True) -> MotionReport:
         stops = self._stops
-        too_late = False
+        too_late = sent = False
+        self.motion_started.clear()
         before = [await self.observe(q) for q in ("left_rotation", "right_rotation")]
         sign = self._mounting.forward_sign * motion.speed_percent
         left, right = motion.left * sign, motion.right * sign
@@ -342,13 +395,14 @@ class LegoBoostDriver:
 
         def go() -> bool:
             # Called right before the write: the readings above and other messages take time.
-            nonlocal too_late
+            nonlocal too_late, sent
             if self._stops != stops:
                 return False
             if not may_start():
                 too_late = True
                 return False
-            self._motion_sent = True
+            sent = self._motion_sent = True
+            self.motion_started.set()
             return True
 
         try:
@@ -361,7 +415,7 @@ class LegoBoostDriver:
                 return MotionReport(Status.REFUSED, Effect.NONE, "not_current", tuple(before))
             if error.reason == "stopped_before_start":
                 return MotionReport(Status.STOPPED, Effect.NONE, error.reason, tuple(before))
-            if not self._motion_sent:
+            if not sent:
                 return MotionReport(Status.REFUSED, Effect.NONE, error.reason, tuple(before))
             raise  # It may be moving: the adapter stops it and reports the outcome as unknown.
         after = [await self.observe(q) for q in ("left_rotation", "right_rotation")]
@@ -372,18 +426,42 @@ class LegoBoostDriver:
         return MotionReport(Status.COMPLETED, Effect.PHYSICAL, None, seen)
 
     async def stop(self) -> None:
-        """Send every brake message, even if one fails. The hub's own timer is the second line."""
+        """Brake now, and again behind a movement message that is still on its way.
+
+        Raises DriverError unless both are done. The hub's own timer is the second line.
+        """
         self._stops += 1
-        problem: Exception | None = None
-        for message in lwp.brake_messages():
-            try:
-                await self._link.send(message)
-            except Exception as error:
-                problem = error
+        motion = self._link.motion_on_its_way
+        if motion is not None and motion is not self._late_motion:
+            # Its own task, so it still brakes if whoever asked for the stop gives up waiting.
+            self._late_motion = motion
+            self._late_brake = asyncio.create_task(self._brake_after(motion))
+        problem = await self._send_brakes()
+        if motion is not None:
+            done, _ = await asyncio.wait({self._late_brake}, timeout=LATE_MOTION_SECONDS)
+            # The brakes behind the movement are the ones that count.
+            problem = self._late_brake.result() if done else DriverError("stop_not_confirmed")
         if isinstance(problem, DriverError):
             raise problem
         if problem is not None:
             raise DriverError("stop_not_sent") from None
+
+    async def _brake_after(self, motion: asyncio.Task) -> Exception | None:
+        await asyncio.wait({motion})
+        return await self._send_brakes()
+
+    async def _send_brakes(self) -> Exception | None:
+        """Send every brake message, even if one fails or hangs. Returns the last problem."""
+        problem: Exception | None = None
+        for message in lwp.brake_messages():
+            try:
+                async with asyncio.timeout(BRAKE_SECONDS):
+                    await self._link.brake(message)
+            except TimeoutError:
+                problem = DriverError("stop_not_confirmed")
+            except Exception as error:
+                problem = error
+        return problem
 
 
 def _is_property(prop: int) -> Callable[[lwp.Incoming], bool]:

@@ -103,6 +103,10 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         fast = await adapter.execute(request(device_id="synthetic-track-1", request_id="r2",
                                              parameters=DRIVE | {"speed_percent": 25}))
         self.assertEqual((ok.status, fast.reason), (Status.COMPLETED, "beyond_device_limits"))
+        self.assertEqual((ok.request_id, fast.request_id), ("r1", "r2"))
+        # A request made for the old body does not carry over to its replacement.
+        self.assertEqual((await adapter.execute(request(request_id="r3"))).reason, "wrong_device")
+        self.assertEqual(track.motions_started, 1)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,8 @@ async def check_mounting(link: HubLink, ask: Ask = ask_in_terminal, **driver_opt
     driver = LegoBoostDriver("lego-boost-1", link, live=None, **driver_options)
     await driver.connect()
     try:
-        await ask("\n1/5  Stand the robot upright and still on a flat surface. Press Enter: ")
+        await ask("\nStay behind the robot, facing the same way as it, so that its left is your left.\n"
+                  "1/5  Stand the robot upright and still on a flat surface. Press Enter: ")
         rest = await _pose(driver)
         await ask("2/5  Lean it FORWARD (face toward the floor) about 30 degrees and hold. Press Enter: ")
         forward = await _pose(driver)
