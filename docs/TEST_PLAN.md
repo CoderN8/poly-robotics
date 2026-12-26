@@ -52,7 +52,7 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 |---|---|---|---|
 | V-01 | 2026-12-24 | Partial pass. Windows 11, Bleak 3.1.0, one Move Hub: 3 of 3 `probe` runs connected, found the LEGO service and disconnected, with no characteristic writes. One scan shortly before found no hub; cause not confirmed. | Hub switched off or in use by another session. |
 | V-02 | 2026-12-24 | Pass, with limits (see the runs below). First run: three samples from one Move Hub at rest, motors blocked. All eight quantities were available. In the samples kept: distance 9 steps, color none, pitch 12 and roll 0 degrees, both motor counters -1 degree, battery 100 percent, 8.86 volts (nominal scaling). | Accuracy of any reading; readings while driving; a link lost during a reading on real hardware. |
-| V-03 | 2026-12-25 | Partial pass, two runs (see below). One Vernie on its back, commit `d3eb978`, 10 percent speed: forward, reverse and an early stop did what was asked, by both the counters and the operator. The tracks ran opposite ways for the turns, but what the operator saw did not settle which way the robot would turn. | Turn direction on the ground; movement duration was not timed; one run only; driving on the floor, other speeds, obstacle stops and a link lost while moving. |
+| V-03 | 2026-12-26 | Pass, with limits (third run, see below). One Vernie on its back, commit `a468c78`, 10 percent speed: forward, reverse, tracks opposite ways as in each turn, and an early stop all did what was asked, by both the counters and the operator. | A turn or any driving on the ground; movement duration, which was not timed; other speeds; obstacle stops; a link lost while moving. |
 | V-05 | 2026-12-24 | Partial pass, synthetic only. Against a CCP host in mock mode (`0e3e9df`, protocol 0.3), two simulated robots signed in with their own credentials and declared versioned capabilities. A separate client saw 10 with the first robot, 8 with its sensor unplugged, 10 again, 1 after the link was lost, 4 with the other body and 0 at the end. A drive request from a client not registered to invoke was refused as `outside_session_scope`; no simulated movement ran. A host in standard mode was refused before any credential was sent. | Requests and outcomes through CCP, which it does not support yet (see [findings](CCP_FINDINGS.md)); revoking a credential on a real host. |
 
 **V-02 hands-on run (2026-12-24).** 46 seconds, about one sample a second, firmware 2.0.00.0017, motors blocked, link held throughout. A person moved things by hand; their actions were not logged against the clock.
@@ -94,6 +94,18 @@ The robot lies on its back, so its tracks turn in the air and it cannot drive of
 
 **Second motor test (by 2026-12-26).** Commit `50aa870`, which had wrongly swapped the two ports. Same setup. Forward turned port A 134 and port B 136 degrees; reverse -130 on both. Asked for left, port A turned 130 and port B -138, the opposite of the first run. The operator again saw a right turn, answered no, and the test ended there as designed. Opposite track movements looked like the same turn, so turns cannot be judged with the robot on its back. The question now asks only which way each track moves.
 
+**Third motor test (2026-12-26).** Commit `a468c78`, with port A as the left track again and questions that ask which way each track moves as seen from the robot's head. All five steps passed. Counter changes in degrees:
+
+| Step | Left (port A) | Right (port B) |
+|---|---|---|
+| Forward, 0.5 s | 134 | 134 |
+| Reverse, 0.5 s | -128 | -130 |
+| As in a left turn, 0.5 s | -138 | 128 |
+| As in a right turn, 0.5 s | 120 | -130 |
+| Forward, 1 s, stopped early | 80 | 76 |
+
+The operator confirmed that in the left-turn step the track on their left moved toward them and the other away, which supports port A being the left track. The early stop covered 30 and 28 percent of the estimated full distance; its brake messages were again accepted after 474 ms.
+
 **Left and right checks.** By hand, motors blocked, link held throughout.
 
 - **2026-12-26, robot on its back** (raw gravity z about 63). The operator rolled only the track by their left hand, three times, and says the robot's head was closest to them, so their left was its left. Port A went from 185 to 609 degrees; port B did not change.
@@ -107,7 +119,7 @@ V-02 uses this project's own small message set (`src/poly_robotics/drivers/lwp.p
 
 ## Not claimed about the hardware
 
-- **Motors:** forward, reverse and an early stop were shown once, at 10 percent, with the tracks off the ground. No turn has been seen on the ground. Driving under load, actual speed, stopping distance and behavior after a lost link are unproven.
+- **Motors:** forward, reverse, opposite tracks and an early stop were shown at 10 percent, with the tracks off the ground. No turn has been seen on the ground. Driving under load, actual speed, stopping distance and behavior after a lost link are unproven.
 - **Measurements:** no reading is calibrated. Distance is in coarse sensor steps, voltage uses nominal scaling, and motor counters are not a travelled distance.
 - **Identity:** a LEGO service or a hub name does not prove the exact model.
 - **Left and right:** roll and the track sides rest on a person naming the robot's left. One recording disagrees, so confirm them before driving on the floor.
