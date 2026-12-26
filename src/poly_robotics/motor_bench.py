@@ -42,8 +42,8 @@ CONDITIONS = (
 MOVES = (
     ("forward", "drive", "forward", (1, 1)),
     ("reverse", "drive", "reverse", (-1, -1)),
-    ("turn to its left", "turn", "left", (-1, 1)),
-    ("turn to its right", "turn", "right", (1, -1)),
+    ("tracks opposite ways, as in a left turn", "turn", "left", (-1, 1)),
+    ("tracks opposite ways, as in a right turn", "turn", "right", (1, -1)),
 )
 
 
@@ -160,10 +160,11 @@ class Bench:
         step = self._record(name, result)
         turned = await self._measure(step, before)
         as_expected = all(t * sign >= MIN_TURN_DEGREES for t, sign in zip(turned, signs))
-        left, right = ("forward" if sign > 0 else "backward" for sign in signs)
+        # On its back, seen from its head, a track driving forward has its upper side moving away.
+        left, right = ("away from" if sign > 0 else "toward" for sign in signs)
         await self._finish(step, result.status is Status.COMPLETED and as_expected,
-                           f"From behind its head, its own left is your left. Did its own left track run {left} "
-                           f"and its right track {right}, then both stop?")
+                           f"Stand at its head, looking toward its feet. Did the upper side of the track on your left "
+                           f"move {left} you, and on your right {right} you, then both stop?")
 
     async def _stop_test(self) -> None:
         await self._ready(f"a {STOP_TEST_DURATION_MS / 1000} second forward run that is stopped early")

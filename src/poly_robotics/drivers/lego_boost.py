@@ -70,10 +70,10 @@ class Mounting:
             raise ValueError("left_port is A or B and forward_sign is 1 or -1")
 
 
-# Measured on one assembled robot of each build. Check again after rebuilding. The ports come from turning
-# the whole robot counterclockwise on a table: that drove port A forward, so A is its right track.
+# Measured on one assembled robot of each build. Check again after rebuilding. The left port
+# comes from rolling one track by hand; no turn on the ground has confirmed it yet.
 BUILDS = {
-    "vernie": Mounting(left_port="B", forward_sign=1, orientation=Orientation(up="-y", forward="+z", left="-x")),
+    "vernie": Mounting(left_port="A", forward_sign=1, orientation=Orientation(up="-y", forward="+z", left="-x")),
 }
 
 

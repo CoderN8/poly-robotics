@@ -66,11 +66,11 @@ class BenchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.hubs[0].running)
         self.assertFalse(self.hubs[0].is_connected)
 
-    async def test_vernie_turns_left_by_driving_port_a_forward(self):
-        # Port A is its right track: turning the real robot counterclockwise by hand showed it.
+    async def test_vernie_turns_left_by_driving_port_b_forward(self):
+        # Port A is its left track: rolling only that track by hand moved only counter A.
         await run_bench(self.link(), self.answers(), **FAST)
         speeds = [struct.unpack("bb", bytes(m[8:10])) for m in self.motions()]
-        self.assertEqual(speeds, [(10, 10), (-10, -10), (10, -10), (-10, 10), (10, 10)])
+        self.assertEqual(speeds, [(10, 10), (-10, -10), (-10, 10), (10, -10), (10, 10)])
 
     async def test_no_connection_without_every_confirmation(self):
         for changes in ({"back": "n"}, {"steady": ""}, {"green": "no"}, {"Type": "yes"}, {"Type": CONFIRMATION_PHRASE}):
@@ -98,7 +98,7 @@ class BenchTests(unittest.IsolatedAsyncioTestCase):
         report = await run_bench(self.link(), self.answers(**{"Next: reverse": "q"}), **FAST)
         self.assertEqual((report["reason"], len(self.motions())), ("ended_by_operator", 1))
         self.hubs.clear()
-        report = await run_bench(self.link(), self.answers(**{"Did its own left": "n"}), **FAST)
+        report = await run_bench(self.link(), self.answers(**{"track on your left": "n"}), **FAST)
         self.assertEqual((report["reason"], len(self.motions())), ("step_did_not_pass", 1))
         self.assertFalse(report["steps"][0]["passed"])
 
